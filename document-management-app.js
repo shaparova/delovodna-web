@@ -1,0 +1,1165 @@
+import { createClient } from '@supabase/supabase-js';
+import { validateAttachment } from './upload-validation.js';
+
+const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
+const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
+let supabase = null;
+let revision = null;
+
+// Application State
+let app = {
+    currentUser: null,
+    documents: [],
+    users: [],
+    versions: {},
+    workflowHistory: []
+};
+
+async function initApp() {
+    try {
+        if (!supabaseUrl || !supabaseKey) throw new Error('Липсват настройките за Supabase. Вижте инструкциите за инсталация.');
+        supabase = createClient(supabaseUrl, supabaseKey);
+        const { data, error } = await supabase.auth.getSession();
+        if (error) throw error;
+        if (!data.session) {
+            showLoginScreen();
+            return;
+        }
+        await loadDataFromStorage();
+    } catch (error) {
+        console.error('Грешка при зареждане на системата:', error);
+        showStartupError(error);
+        return;
+    }
+
+    document.getElementById('footerYear').textContent = new Date().getFullYear();
+    if (!app.currentUser) {
+        showLoginScreen();
+    } else {
+        updateUI();
+        loadDashboard();
+    }
+}
+
+function showStartupError(error) {
+    document.body.innerHTML = `
+        <main style="max-width:640px;margin:10vh auto;padding:32px;font-family:Segoe UI,Tahoma,sans-serif;background:#fff;border-radius:16px">
+            <h1>Системата не може да бъде заредена</h1>
+            <p id="startupError" style="margin:16px 0;color:#626575"></p>
+            <p>Проверете настройките и достъпа си. За вход с друг профил изчистете сесията чрез бутона по-долу.</p>
+            <button type="button" id="resetSession">Изход</button>
+        </main>`;
+    document.getElementById('startupError').textContent = error.message;
+    document.getElementById('resetSession').addEventListener('click', async () => {
+        if (supabase) {
+            const { error: signOutError } = await supabase.auth.signOut();
+            if (signOutError) {
+                document.getElementById('startupError').textContent = signOutError.message;
+                return;
+            }
+        }
+        location.reload();
+    });
+}
+
+async function loadDataFromStorage() {
+    const { data: state, error } = await supabase.rpc('dms_get_state');
+    if (error) {
+        // Check if error is due to missing profile - try to create it
+        if (error.message && error.message.includes('profile')) {
+            await createUserProfileIfMissing();
+            // Try again
+            const { data: retryState, error: retryError } = await supabase.rpc('dms_get_state');
+            if (retryError) throw retryError;
+            if (!retryState || !retryState.currentUser) throw new Error('Няма активен потребителски профил след създаване.');
+            state = retryState;
+        } else {
+            throw error;
+        }
+    }
+    if (!state || !state.currentUser) {
+        // Try to create profile if missing
+        await createUserProfileIfMissing();
+        const { data: retryState, error: retryError } = await supabase.rpc('dms_get_state');
+        if (retryError) throw retryError;
+        if (!retryState || !retryState.currentUser) throw new Error('Няма активен потребителски профил.');
+        state = retryState;
+    }
+    revision = state.revision;
+    app.currentUser = state.currentUser;
+    app.documents = state.documents;
+    app.users = state.users;
+    app.versions = state.versions;
+    app.workflowHistory = state.workflowHistory;
+}
+
+async function createUserProfileIfMissing() {
+    try {
+        const { data: { user } } = await supabase.auth.getUser();
+        if (!user) return;
+        
+        // Check if profile already exists
+        const { data: existingProfile } = await supabase
+            .from('dms_profiles')
+            .select('id')
+            .eq('id', user.id)
+            .single();
+        
+        if (existingProfile) return; // Profile already exists
+        
+        // Create default admin profile for new user
+        const { error } = await supabase
+            .from('dms_profiles')
+            .insert({
+                id: user.id,
+                name: user.email || 'Потребител',
+                role: 'администратор',
+                status: 'активен',
+                department: 'admin',
+                department_name: 'Администрация'
+            });
+        
+        if (error) {
+            console.error('Error creating profile:', error);
+            // Don't throw, let dms_get_state fail with more info
+        }
+    } catch (error) {
+        console.error('Error in createUserProfileIfMissing:', error);
+    }
+}
+
+async function saveToStorage() {
+    const { data, error } = await supabase.rpc('dms_save_state', {
+        p_revision: revision,
+        p_documents: app.documents,
+        p_versions: app.versions,
+        p_workflow_history: app.workflowHistory
+    });
+    if (error) throw error;
+    revision = data;
+}
+
+async function persistChanges() {
+    try {
+        await saveToStorage();
+        return true;
+    } catch (error) {
+        console.error('Промените не бяха записани:', error);
+        showAlert(`Промените не бяха записани: ${error.message}. Зареждат се актуалните данни.`, 'error');
+        try {
+            await loadDataFromStorage();
+        } catch (reloadError) {
+            console.error('Неуспешно презареждане:', reloadError);
+            showStartupError(reloadError);
+        }
+        return false;
+    }
+}
+
+// Organizational Structure from Registry
+const ORGANIZATION = {
+    departments: [
+        { code: 'ИД', name: 'Изпълнителен Директор', number: 1 },
+        { code: 'ПУП', name: 'звено "Планиране и управление на превозите"', number: 2 },
+        { code: 'Бзп', name: 'звено "Безопасност"', number: 3 },
+        { code: 'ПЖПС', name: 'отдел "Експлоатация и ремонт на ПЖПС"', number: 4 },
+        { code: 'ООП', name: 'отдел "Организация и отчет на превозите"', number: 5 },
+        { code: 'ОУП', name: 'отдел "Оперативно управление на превозите"', number: 6 },
+        { code: 'УС', name: 'отдел "Управление на собствеността"', number: 7 },
+        { code: 'ЧР', name: 'отдел "Човешки ресурси и административно обслужване"', number: 8 },
+        { code: 'МТС', name: 'отдел "Материално техническо снабдяване"', number: 9 },
+        { code: 'ЖиС', name: 'Жалби и сигнали', number: 10 }
+    ],
+    
+    documentTypes: [
+        'входящ',
+        'изходящ',
+        'вътрешен',
+        'служебна записка',
+        'покана',
+        'решение',
+        'протокол',
+        'доклад',
+        'разпореждане',
+        'справка'
+    ]
+};
+
+// Show Login Screen
+function showLoginScreen() {
+    document.body.innerHTML = `
+        <main class="login-shell">
+            <div class="login-card">
+                <span class="brand-mark" aria-hidden="true">IE</span>
+                <span class="section-kicker">Ивкони Експрес · Деловодна система</span>
+                <h1>Добре дошли</h1>
+                <p class="section-description" id="authDescription">Влезте, за да продължите към работното си пространство.</p>
+                
+                <form id="authForm">
+                    <div class="form-group">
+                        <label for="authEmail">Имейл</label>
+                        <input type="email" id="authEmail" autocomplete="username" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="authPassword">Парола</label>
+                        <input type="password" id="authPassword" autocomplete="current-password" required>
+                    </div>
+                    <div class="form-group" id="confirmPasswordGroup" style="display:none;">
+                        <label for="confirmPassword">Потвърди парола</label>
+                        <input type="password" id="confirmPassword" autocomplete="new-password">
+                    </div>
+                    <button type="submit" class="btn btn-primary" id="authSubmitBtn">Вход</button>
+                </form>
+                
+                <p class="login-note">
+                    <span id="toggleText">Няма профил? <a href="#" id="toggleAuthLink">Регистрирай се</a></span>
+                </p>
+                <p class="login-note">Всеки потребител влиза със собствен профил.</p>
+            </div>
+        </main>
+    `;
+    
+    // Setup event listeners
+    document.getElementById('authForm').addEventListener('submit', handleAuth);
+    document.getElementById('toggleAuthLink').addEventListener('click', (e) => {
+        e.preventDefault();
+        toggleAuthMode();
+    });
+}
+
+function toggleAuthMode() {
+    const isLoginMode = document.getElementById('authSubmitBtn').textContent === 'Вход';
+    const confirmGroup = document.getElementById('confirmPasswordGroup');
+    const description = document.getElementById('authDescription');
+    const submitBtn = document.getElementById('authSubmitBtn');
+    const toggleText = document.getElementById('toggleText');
+    
+    if (isLoginMode) {
+        // Switch to signup
+        confirmGroup.style.display = 'block';
+        description.textContent = 'Създайте нов профил за начало.';
+        submitBtn.textContent = 'Регистрирай се';
+        toggleText.innerHTML = 'Вече имаш профил? <a href="#" onclick="toggleAuthMode(); return false;">Влез</a>';
+        document.getElementById('authForm').onsubmit = handleSignup;
+    } else {
+        // Switch to login
+        confirmGroup.style.display = 'none';
+        description.textContent = 'Влезте, за да продължите към работното си пространство.';
+        submitBtn.textContent = 'Вход';
+        toggleText.innerHTML = 'Няма профил? <a href="#" onclick="toggleAuthMode(); return false;">Регистрирай се</a>';
+        document.getElementById('authForm').onsubmit = handleLogin;
+    }
+}
+
+// Handle Auth (Login or Signup)
+async function handleAuth(event) {
+    event.preventDefault();
+    const isSignup = document.getElementById('authSubmitBtn').textContent === 'Регистрирай се';
+    
+    if (isSignup) {
+        await handleSignup(event);
+    } else {
+        await handleLogin(event);
+    }
+}
+
+// Handle Login
+async function handleLogin(event) {
+    event.preventDefault();
+    const email = document.getElementById('authEmail').value.trim();
+    const password = document.getElementById('authPassword').value;
+
+    try {
+        const { error } = await supabase.auth.signInWithPassword({ email, password });
+        if (error) throw error;
+        location.reload();
+    } catch (error) {
+        alert(error.message);
+    }
+}
+
+// Handle Signup
+async function handleSignup(event) {
+    event.preventDefault();
+    const email = document.getElementById('authEmail').value.trim();
+    const password = document.getElementById('authPassword').value;
+    const confirmPassword = document.getElementById('confirmPassword').value;
+    
+    if (password !== confirmPassword) {
+        alert('Паролите не съвпадат');
+        return;
+    }
+    
+    if (password.length < 6) {
+        alert('Паролата трябва да е поне 6 символа');
+        return;
+    }
+    
+    try {
+        // Sign up new user
+        const { data, error } = await supabase.auth.signUp({ email, password });
+        if (error) throw error;
+        
+        // Create profile for new user
+        if (data.user) {
+            const profileError = await createUserProfile(data.user.id, email);
+            if (profileError) {
+                console.error('Warning: Profile creation failed:', profileError);
+                alert(`Регистрирането е успешно, но профилът е неуспешен. Моля опитайте да влезете.\nГрешка: ${profileError.message}`);
+            } else {
+                alert('Регистрирането е успешно! Влезте със вашите учетни данни.');
+                toggleAuthMode(); // Switch back to login mode
+            }
+        }
+    } catch (error) {
+        alert('Регистрирането неуспешно: ' + error.message);
+    }
+}
+
+async function createUserProfile(userId, email) {
+    try {
+        const { error } = await supabase
+            .from('dms_profiles')
+            .insert({
+                id: userId,
+                name: email.split('@')[0],
+                role: 'служител',
+                status: 'активен',
+                department: 'general',
+                department_name: 'Персонал'
+            });
+        return error;
+    } catch (error) {
+        return error;
+    }
+}
+
+// Update UI with current user
+function updateUI() {
+    document.getElementById('currentUser').textContent = app.currentUser.name;
+    document.getElementById('currentRole').textContent = app.currentUser.role;
+    if (app.currentUser.role === 'преглед') {
+        document.querySelector('.nav-item[onclick="switchSection(\'create\')"]').hidden = true;
+    }
+}
+
+// Switch Sections
+function switchSection(sectionName) {
+    document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+    document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+    document.getElementById(sectionName).classList.add('active');
+    const navItem = document.querySelector(`.nav-item[onclick="switchSection('${sectionName}')"]`);
+    if (navItem) navItem.classList.add('active');
+
+    if (sectionName === 'documents') loadDocuments();
+    if (sectionName === 'registry') loadRegistry();
+    if (sectionName === 'users') loadUsers();
+    if (sectionName === 'workflow') loadWorkflow();
+    if (sectionName === 'reports') loadReports();
+    if (sectionName === 'dashboard') loadDashboard();
+}
+
+function loadRegistry() {
+    const query = document.getElementById('registryQuery').value.trim().toLocaleLowerCase('bg-BG');
+    const dateFrom = document.getElementById('registryDateFrom').value;
+    const dateTo = document.getElementById('registryDateTo').value;
+    const type = document.getElementById('registryType').value;
+    const invalidRange = dateFrom && dateTo && dateFrom > dateTo;
+    document.getElementById('registryFilterError').textContent = invalidRange
+        ? 'Началната дата трябва да е преди или равна на крайната.'
+        : '';
+    const registered = app.documents.filter(doc => doc.isInRegistry);
+    const matches = registered.filter(doc => {
+        if (invalidRange || (type && (doc.type || doc.category) !== type)) return false;
+        if (dateFrom || dateTo) {
+            const date = String(doc.registryDate || doc.dateReceived || '').match(/^\d{4}-\d{2}-\d{2}(?=$|T)/);
+            if (!date) return false;
+            const parsedDate = new Date(`${date[0]}T00:00:00Z`);
+            if (Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== date[0]) return false;
+            if ((dateFrom && date[0] < dateFrom) || (dateTo && date[0] > dateTo)) return false;
+        }
+        const fields = [
+            doc.docNumber, doc.title, doc.type, doc.category, doc.department,
+            doc.departmentName, doc.dateReceived, doc.registryDate, doc.owner,
+            doc.content, doc.excelSource && doc.excelSource.sheet,
+            ...(doc.excelSource ? doc.excelSource.cells : [])
+        ];
+        return fields.some(value => String(value == null ? '' : value).toLocaleLowerCase('bg-BG').includes(query));
+    });
+
+    document.getElementById('registryCount').textContent =
+        `Показани: ${matches.length} от ${registered.length} регистрирани документа`;
+    document.getElementById('registryTable').innerHTML = matches.map(doc => {
+        const source = doc.excelSource;
+        const institution = source && source.sheet === 'РЕГ-кореспонденция' ? source.cells[3] : '';
+        return `<tr>
+            <td>${escapeHtml(source ? source.cells[0] : '')}</td>
+            <td>${escapeHtml(doc.docNumber || 'Не е посочен')}</td>
+            <td>${escapeHtml(doc.registryDate || doc.dateReceived || 'Не е посочена')}</td>
+            <td><span class="registry-type">${escapeHtml(doc.type || doc.category || 'Не е посочен')}</span></td>
+            <td>${escapeHtml(doc.department || 'Не е посочен')}</td>
+            <td>${escapeHtml(institution || 'Не е посочена')}</td>
+            <td>${escapeHtml(doc.title)}</td>
+            <td>${escapeHtml(source ? source.sheet : 'Система')}</td>
+            <td><button type="button" class="btn btn-action" data-document-id="${escapeHtml(doc.id)}" onclick="viewDocumentDetails(this.dataset.documentId)">${uiIcon('eye')} Преглед</button></td>
+        </tr>`;
+    }).join('') || '<tr><td colspan="9">Няма намерени регистрирани документи.</td></tr>';
+}
+
+function clearRegistryFilters() {
+    ['registryQuery', 'registryDateFrom', 'registryDateTo', 'registryType'].forEach(id => {
+        document.getElementById(id).value = '';
+    });
+    loadRegistry();
+}
+
+// Load Dashboard
+function loadDashboard() {
+    const stats = {
+        total: app.documents.length,
+        pending: app.documents.filter(d => d.status === 'одобрение').length,
+        approved: app.documents.filter(d => d.status === 'одобрен').length,
+        users: app.users.length
+    };
+
+    document.getElementById('totalDocs').textContent = stats.total;
+    document.getElementById('pendingDocs').textContent = stats.pending;
+    document.getElementById('approvedDocs').textContent = stats.approved;
+    document.getElementById('totalUsers').textContent = stats.users;
+
+    // Recent Documents
+    const recent = app.documents.slice(-5).reverse().map(doc => `
+        <div class="document-card">
+            <div class="document-title">${escapeHtml(doc.title)}</div>
+            ${renderDocumentMeta(doc)}
+            <div style="margin-top: 10px;">
+                <span class="status-badge status-${escapeHtml(doc.status.replace(/ /g, '-'))}">${escapeHtml(doc.status)}</span>
+            </div>
+            <div class="document-actions">
+                <button class="btn btn-action" data-id="${escapeHtml(doc.id)}" onclick="viewDocumentDetails(this.dataset.id)">${uiIcon('eye')} Преглед</button>
+                ${canEditDocument(doc) ? `<button class="btn btn-action" data-id="${escapeHtml(doc.id)}" onclick="editDocument(this.dataset.id)">${uiIcon('edit')} Редактирай</button>` : ''}
+            </div>
+        </div>
+    `).join('');
+
+    document.getElementById('recentDocuments').innerHTML = `
+        <h4>Скорошни документи</h4>
+        ${recent || '<p style="color: #7f8c8d;">Няма документи</p>'}
+    `;
+}
+
+// Create Document with Registry Validation
+async function createDocument(event) {
+    event.preventDefault();
+    if (app.currentUser.role === 'преглед') {
+        showAlert('Нямате право да създавате документи.', 'error');
+        return;
+    }
+
+    const title = document.getElementById('docTitle').value;
+    const type = document.getElementById('docCategory').value;
+    const priority = document.getElementById('docPriority').value;
+    const content = document.getElementById('docContent').value;
+    const owner = document.getElementById('docOwner').value || app.currentUser.name;
+    const department = document.getElementById('docDepartment').value || app.currentUser.department || 'ИД';
+    const deadline = document.getElementById('docDeadline').value;
+
+    // Validate document type from registry
+    if (!ORGANIZATION.documentTypes.includes(type)) {
+        showAlert('⚠️ Невалиден тип документ!', 'error');
+        return;
+    }
+
+    // Generate document number according to registry format
+    const docNumber = generateDocumentNumber(type, department);
+
+    const doc = {
+        id: 'doc_' + crypto.randomUUID(),
+        docNumber: docNumber,
+        title: title,
+        type: type,
+        priority: priority,
+        content: content,
+        owner: owner,
+        department: department,
+        departmentName: getDepartmentName(department),
+        deadline: deadline,
+        status: 'черновик',
+        dateReceived: new Date().toISOString().split('T')[0],
+        createdAt: new Date().toISOString(),
+        createdBy: app.currentUser.id,
+        createdByName: app.currentUser.name,
+        updatedAt: new Date().toISOString(),
+        updatedBy: app.currentUser.id,
+        approvals: [],
+        isInRegistry: false
+    };
+
+    app.documents.push(doc);
+    app.versions[doc.id] = [{
+        version: 1,
+        content: doc.content,
+        createdAt: doc.createdAt,
+        createdBy: app.currentUser.name,
+        changes: 'Начално създаване'
+    }];
+
+    addWorkflowEvent(doc.id, 'created', `Документ №${docNumber} създаден от ${app.currentUser.name}`);
+    if (!await persistChanges()) return;
+
+    showAlert(`✅ Документ №${docNumber} успешно създаден!`, 'success');
+    event.target.reset();
+    switchSection('documents');
+}
+
+// Generate document number according to registry format
+function generateDocumentNumber(docType, department) {
+    const today = new Date();
+    const year = today.getFullYear();
+    const month = String(today.getMonth() + 1).padStart(2, '0');
+    const day = String(today.getDate()).padStart(2, '0');
+    
+    // Count documents of this type today
+    const docCount = app.documents.filter(d => 
+        d.type === docType && 
+        d.dateReceived === today.toISOString().split('T')[0]
+    ).length + 1;
+    
+    // Format: TYPE-DEPT-DATE-NUMBER
+    // Example: входящ-ПУП-15-12-2024-001
+    return `${docType.substring(0, 3)}-${department}-${day}-${month}-${year}-${String(docCount).padStart(3, '0')}`;
+}
+
+// Get department name by code
+function getDepartmentName(departmentCode) {
+    const dept = ORGANIZATION.departments.find(d => d.code === departmentCode);
+    return dept ? dept.name : 'Неизвестен отдел';
+}
+
+// Add document to registry
+async function addToRegistry(docId) {
+    const doc = app.documents.find(d => d.id === docId);
+    if (!doc) return;
+
+    if (!doc.isInRegistry) {
+        doc.isInRegistry = true;
+        doc.registryDate = new Date().toISOString().split('T')[0];
+        doc.status = 'регистриран';
+        
+        addWorkflowEvent(docId, 'registered', `Документ №${doc.docNumber} регистриран в деловодството`);
+        if (!await persistChanges()) {
+            loadDocuments();
+            return;
+        }
+        
+        showAlert(`✅ Документ №${doc.docNumber} добавлен в регистъра!`, 'success');
+        loadDocuments();
+    }
+}
+
+// Generate registry report
+function generateRegistryReport() {
+    const registeredDocs = app.documents.filter(d => d.isInRegistry);
+    const byDepartment = {};
+    const byType = {};
+    
+    registeredDocs.forEach(doc => {
+        // Count by department
+        byDepartment[doc.department] = (byDepartment[doc.department] || 0) + 1;
+        // Count by type
+        byType[doc.type] = (byType[doc.type] || 0) + 1;
+    });
+    
+    return {
+        totalDocuments: registeredDocs.length,
+        byDepartment: byDepartment,
+        byType: byType,
+        documents: registeredDocs
+    };
+}
+
+// Load Documents
+function renderDocumentMeta(doc, showDepartment = false) {
+    return `<div class="document-meta">
+        <span>${uiIcon('file')} ${escapeHtml(doc.type || doc.category || 'Не е посочен')}</span>
+        ${showDepartment ? `<span>${uiIcon('building')} ${escapeHtml(doc.department || 'Не е посочен')} (${escapeHtml(doc.departmentName || 'Не е посочен')})</span>` : ''}
+        <span>${uiIcon('user')} ${escapeHtml(doc.owner)}</span>
+        <span>${uiIcon('calendar')} ${documentDisplayDate(doc)}</span>
+        ${showDepartment ? `<span>Приоритет: <strong>${escapeHtml(doc.priority)}</strong></span>` : ''}
+    </div>`;
+}
+
+function loadDocuments() {
+    const html = app.documents.length > 0 ? app.documents.map(doc => `
+        <div class="document-card">
+            <div class="document-title">
+                ${uiIcon('file')} <span>${escapeHtml(doc.docNumber || 'Без номер')} - ${escapeHtml(doc.title)}</span>
+                ${doc.isInRegistry ? `<span class="registry-badge">${uiIcon('check')} В регистъра</span>` : ''}
+            </div>
+            ${renderDocumentMeta(doc, true)}
+            <div style="margin: 10px 0;">
+                <span class="status-badge status-${escapeHtml(doc.status.replace(/ /g, '-'))}">${escapeHtml(doc.status)}</span>
+            </div>
+            <div class="document-actions">
+                <button class="btn btn-action" data-id="${escapeHtml(doc.id)}" onclick="viewDocumentDetails(this.dataset.id)">${uiIcon('eye')} Преглед</button>
+                ${canEditDocument(doc) ? `<button class="btn btn-action" data-id="${escapeHtml(doc.id)}" onclick="editDocument(this.dataset.id)">${uiIcon('edit')} Редактирай</button>` : ''}
+                ${canApproveDocument(doc) ? `<button class="btn btn-action btn-action-success" data-id="${escapeHtml(doc.id)}" onclick="approveDocument(this.dataset.id)">${uiIcon('check')} Одобри</button>` : ''}
+                ${canRejectDocument(doc) ? `<button class="btn btn-action btn-action-danger" data-id="${escapeHtml(doc.id)}" onclick="rejectDocument(this.dataset.id)">${uiIcon('x')} Отхвърли</button>` : ''}
+                ${app.currentUser.role === 'администратор' && !doc.isInRegistry ? `<button class="btn btn-action" data-id="${escapeHtml(doc.id)}" onclick="addToRegistry(this.dataset.id)">${uiIcon('plus')} В регистъра</button>` : ''}
+                <button class="btn btn-action" data-id="${escapeHtml(doc.id)}" onclick="showVersionHistory(this.dataset.id)">${uiIcon('history')} История</button>
+            </div>
+        </div>
+    `).join('') : '<div class="empty-state"><p>Няма документи</p></div>';
+
+    document.getElementById('documentsList').innerHTML = html;
+}
+
+// View Document Details
+function viewDocumentDetails(docId) {
+    const doc = app.documents.find(d => d.id === docId);
+    if (!doc) return;
+
+    const versions = app.versions[docId] || [];
+    const html = `
+        <div style="margin-bottom: 20px; background: #f0f4ff; padding: 15px; border-radius: 8px; border-left: 4px solid #667eea;">
+            <h4>Данни по регистъра</h4>
+            <p><strong>Номер на документ:</strong> ${escapeHtml(doc.docNumber || 'Не е посочен')}</p>
+            <p><strong>Дата на регистрация:</strong> ${escapeHtml(doc.dateReceived || 'Не е посочена')}</p>
+            <p><strong>Отдел:</strong> [${escapeHtml(doc.department || '')}] ${escapeHtml(doc.departmentName || 'Не е посочен')}</p>
+            <p><strong>Тип документ:</strong> ${escapeHtml(doc.type || doc.category || 'Не е посочен')}</p>
+            <p><strong>Статус в регистъра:</strong> ${doc.isInRegistry ? 'Регистриран на ' + escapeHtml(doc.registryDate || 'непосочена дата') : 'Не е регистриран'}</p>
+        </div>
+
+        <div style="margin-bottom: 20px;">
+            <h4>Информация</h4>
+            <p><strong>Заглавие:</strong> ${escapeHtml(doc.title)}</p>
+            <p><strong>Приоритет:</strong> ${escapeHtml(doc.priority)}</p>
+            <p><strong>Собственик:</strong> ${escapeHtml(doc.owner)}</p>
+            <p><strong>Създан от:</strong> ${escapeHtml(doc.createdByName || 'Не е посочен')}</p>
+            <p><strong>Статус:</strong> <span class="status-badge status-${escapeHtml(doc.status.replace(/ /g, '-'))}">${escapeHtml(doc.status)}</span></p>
+            <p><strong>Краен срок:</strong> ${escapeHtml(doc.deadline || 'Не е указан')}</p>
+            <p><strong>Създан на:</strong> ${doc.excelSource ? 'Не е посочена' : formatDate(doc.createdAt)}</p>
+            <p><strong>Последно редактиран:</strong> ${formatDate(doc.updatedAt)}</p>
+        </div>
+
+        <div style="margin-bottom: 20px;">
+            <h4>Съдържание</h4>
+            <div style="background: #f8f9fa; padding: 15px; border-radius: 5px; border-left: 4px solid #667eea;">
+                ${escapeHtml(doc.content).replace(/\n/g, '<br>')}
+            </div>
+        </div>
+
+        <div class="attachment-section">
+            <h4>Сканирани копия</h4>
+            <p class="filter-hint">Разрешени формати: PDF, JPG и PNG. Максимален размер: 25 MB.</p>
+            ${app.currentUser.role !== 'преглед' ? `<form class="attachment-upload" data-document-id="${escapeHtml(doc.id)}" onsubmit="uploadAttachment(event)">
+                <input type="file" name="scan" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" required>
+                <button type="submit" class="btn btn-primary">Качи сканирано копие</button>
+            </form>` : ''}
+            <div id="attachmentList-${escapeHtml(doc.id)}" aria-live="polite">Зареждане на файловете…</div>
+        </div>
+
+        ${doc.excelSource ? `
+            <div style="margin-bottom: 20px;">
+                <h4>Данни от Excel: ${escapeHtml(doc.excelSource.sheet)}, ред ${escapeHtml(doc.excelSource.row)}</h4>
+                ${doc.excelSource.cells.map((value, index) => value === null || value === '' ? '' :
+                    `<p><strong>${escapeHtml(excelColumnLabel(doc.excelSource.sheet, index))}:</strong> ${escapeHtml(value)}</p>`).join('')}
+            </div>
+        ` : ''}
+
+        ${versions.length > 0 ? `
+            <div class="version-history">
+                <h4>История на версиите</h4>
+                ${versions.map((v, i) => `
+                    <div class="version-item">
+                        <strong>Версия ${escapeHtml(v.version)}</strong>
+                        <div class="version-time">${formatDate(v.createdAt)} - ${escapeHtml(v.createdBy)}</div>
+                        <small style="color: #7f8c8d;">${escapeHtml(v.changes)}</small>
+                    </div>
+                `).join('')}
+            </div>
+        ` : ''}
+
+        ${doc.approvals.length > 0 ? `
+            <div style="margin-top: 20px; background: #f8f9fa; padding: 15px; border-radius: 5px;">
+                <h4>Одобрения</h4>
+                ${doc.approvals.map(a => `
+                    <div style="margin-top: 10px;">
+                        <strong>${escapeHtml(a.approvedBy)}</strong> - ${escapeHtml(a.status)}
+                        <div style="font-size: 12px; color: #7f8c8d;">${formatDate(a.approvedAt)}</div>
+                    </div>
+                `).join('')}
+            </div>
+        ` : ''}
+    `;
+
+    document.getElementById('detailsTitle').textContent = doc.title;
+    document.getElementById('detailsBody').innerHTML = html;
+    document.getElementById('detailsModal').classList.add('active');
+    loadAttachments(doc.id);
+}
+
+async function loadAttachments(docId) {
+    const list = document.getElementById(`attachmentList-${docId}`);
+    if (!list) return;
+
+    try {
+        const { data: attachments, error } = await supabase.from('dms_attachments')
+            .select('id, original_name, size, uploaded_at, storage_path')
+            .eq('document_id', docId).order('uploaded_at', { ascending: false });
+        if (error) throw error;
+        if (!document.getElementById(`attachmentList-${docId}`)) return;
+        list.innerHTML = attachments.length ? `
+            <ul class="attachment-list">
+                ${attachments.map(attachment => `
+                    <li>
+                        <button type="button" class="btn btn-action" data-path="${escapeHtml(attachment.storage_path)}" data-name="${escapeHtml(attachment.original_name)}" onclick="downloadAttachment(this.dataset.path, this.dataset.name)">
+                            ${escapeHtml(attachment.original_name)}
+                        </button>
+                        <span>${formatFileSize(attachment.size)} · ${formatDate(attachment.uploaded_at)}</span>
+                    </li>
+                `).join('')}
+            </ul>
+        ` : '<p>Няма прикачени сканирани копия.</p>';
+    } catch (error) {
+        console.error('Грешка при зареждане на прикачените файлове:', error);
+        list.textContent = `Файловете не могат да бъдат заредени: ${error.message}`;
+    }
+}
+
+async function downloadAttachment(path, name) {
+    const popup = window.open('about:blank', '_blank');
+    if (!popup) {
+        showAlert('Разрешете изскачащите прозорци, за да изтеглите файла.', 'error');
+        return;
+    }
+    popup.opener = null;
+    try {
+        const { data, error } = await supabase.storage.from('dms-attachments')
+            .createSignedUrl(path, 60, { download: name });
+        if (error) throw error;
+        popup.location.replace(data.signedUrl);
+    } catch (error) {
+        popup.close();
+        showAlert(`Файлът не може да бъде отворен: ${error.message}`, 'error');
+    }
+}
+
+async function uploadAttachment(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const docId = form.dataset.documentId;
+    const fileInput = form.elements.namedItem('scan');
+    const submitButton = form.querySelector('button[type="submit"]');
+    if (!fileInput.files.length) return;
+
+    const file = fileInput.files[0];
+    submitButton.disabled = true;
+
+    try {
+        const { extension, mimeType } = await validateAttachment(file);
+        const path = `${docId}/${crypto.randomUUID()}.${extension}`;
+        const bucket = supabase.storage.from('dms-attachments');
+        const { error: uploadError } = await bucket.upload(path, file, { contentType: mimeType });
+        if (uploadError) throw uploadError;
+        const { error: metadataError } = await supabase.from('dms_attachments').insert({
+            document_id: docId,
+            original_name: file.name,
+            storage_path: path,
+            mime_type: mimeType,
+            size: file.size,
+            uploaded_by: app.currentUser.id
+        });
+        if (metadataError) {
+            throw new Error(`${metadataError.message}. Каченият файл може да остане в частното хранилище; уведомете администратора.`);
+        }
+        form.reset();
+        await loadAttachments(docId);
+        showAlert('Сканираното копие е записано.', 'success');
+    } catch (error) {
+        console.error('Грешка при качване на сканираното копие:', error);
+        showAlert(`Файлът не беше записан: ${error.message}`, 'error');
+    } finally {
+        submitButton.disabled = false;
+    }
+}
+
+function formatFileSize(size) {
+    if (size < 1024 * 1024) return `${Math.max(1, Math.round(size / 1024))} KB`;
+    return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+// Can Edit Document
+function canEditDocument(doc) {
+    if (app.currentUser.role === 'администратор') return true;
+    if (app.currentUser.role !== 'преглед' && doc.createdBy === app.currentUser.id && doc.status === 'черновик') return true;
+    return false;
+}
+
+// Can Approve Document
+function canApproveDocument(doc) {
+    if (app.currentUser.role === 'администратор' || app.currentUser.role === 'мениджър') {
+        return doc.status === 'одобрение';
+    }
+    return false;
+}
+
+// Can Reject Document
+function canRejectDocument(doc) {
+    return canApproveDocument(doc);
+}
+
+// Edit Document
+async function editDocument(docId) {
+    const doc = app.documents.find(d => d.id === docId);
+    if (!doc || !canEditDocument(doc)) {
+        alert('Нямате право да редактирате този документ');
+        return;
+    }
+
+    const newContent = prompt('Редактирайте съдържанието:', doc.content);
+    if (newContent && newContent !== doc.content) {
+        const oldContent = doc.content;
+        doc.content = newContent;
+        doc.updatedAt = new Date().toISOString();
+        doc.updatedBy = app.currentUser.id;
+
+        // Add version
+        const versions = app.versions[docId] || [];
+        const lastVersion = versions[versions.length - 1];
+        const newVersion = lastVersion ? lastVersion.version + 1 : 1;
+
+        versions.push({
+            version: newVersion,
+            content: newContent,
+            createdAt: new Date().toISOString(),
+            createdBy: app.currentUser.name,
+            changes: 'Редактиране'
+        });
+
+        app.versions[docId] = versions;
+        addWorkflowEvent(docId, 'edited', `Редактиран от ${app.currentUser.name}`);
+        if (!await persistChanges()) {
+            loadDocuments();
+            return;
+        }
+
+        showAlert('Документ успешно редактиран!', 'success');
+        loadDocuments();
+    }
+}
+
+// Approve Document
+async function approveDocument(docId) {
+    const doc = app.documents.find(d => d.id === docId);
+    if (!doc) return;
+
+    doc.status = 'одобрен';
+    doc.approvals.push({
+        approvedBy: app.currentUser.name,
+        approvedAt: new Date().toISOString(),
+        status: 'одобрен'
+    });
+
+    addWorkflowEvent(docId, 'approved', `Одобрен от ${app.currentUser.name}`);
+    if (!await persistChanges()) {
+        loadDocuments();
+        return;
+    }
+
+    showAlert('Документ успешно одобрен!', 'success');
+    loadDocuments();
+}
+
+// Reject Document
+async function rejectDocument(docId) {
+    const reason = prompt('Причина за отхвърляне:');
+    if (!reason) return;
+
+    const doc = app.documents.find(d => d.id === docId);
+    if (!doc) return;
+
+    doc.status = 'отхвърлен';
+    doc.approvals.push({
+        approvedBy: app.currentUser.name,
+        approvedAt: new Date().toISOString(),
+        status: 'отхвърлен',
+        reason: reason
+    });
+
+    addWorkflowEvent(docId, 'rejected', `Отхвърлен от ${app.currentUser.name}: ${reason}`);
+    if (!await persistChanges()) {
+        loadDocuments();
+        return;
+    }
+
+    showAlert('Документ отхвърлен!', 'error');
+    loadDocuments();
+}
+
+// Show Version History
+function showVersionHistory(docId) {
+    viewDocumentDetails(docId);
+}
+
+// Search Documents
+function performSearch() {
+    const query = document.getElementById('searchQuery').value.toLowerCase();
+    if (!query) {
+        showAlert('Въведете ключови думи за търсене', 'info');
+        return;
+    }
+
+    const results = app.documents.filter(doc =>
+        doc.title.toLowerCase().includes(query) ||
+        doc.content.toLowerCase().includes(query) ||
+        (doc.type || doc.category || '').toLowerCase().includes(query) ||
+        (doc.docNumber || '').toLowerCase().includes(query) ||
+        doc.owner.toLowerCase().includes(query) ||
+        (doc.excelSource && doc.excelSource.cells.some(value => String(value || '').toLowerCase().includes(query)))
+    );
+
+    const html = results.length > 0 ? results.map(doc => `
+        <div class="document-card">
+            <div class="document-title">${highlightSearchTerm(doc.title, query)}</div>
+            ${renderDocumentMeta(doc)}
+            <div style="margin: 10px 0; max-height: 100px; overflow: hidden;">
+                ${highlightSearchTerm(doc.content.substring(0, 200), query)}...
+            </div>
+            <div style="margin-top: 10px;">
+                <span class="status-badge status-${escapeHtml(doc.status.replace(/ /g, '-'))}">${escapeHtml(doc.status)}</span>
+            </div>
+            <button class="btn btn-action" data-id="${escapeHtml(doc.id)}" onclick="viewDocumentDetails(this.dataset.id)" style="margin-top: 10px;">${uiIcon('eye')} Преглед</button>
+        </div>
+    `).join('') : '<div class="empty-state"><p>Няма намерени документи</p></div>';
+
+    document.getElementById('searchResults').innerHTML = `
+        <div style="margin-bottom: 20px;">
+            <strong>Намерени: ${results.length} документи</strong>
+        </div>
+        ${html}
+    `;
+}
+
+// Filter Documents
+function filterDocuments() {
+    const status = document.getElementById('filterStatus').value.toLowerCase();
+    const filtered = app.documents.filter(d => d.status.toLowerCase().includes(status));
+
+    const html = filtered.length > 0 ? filtered.map(doc => `
+        <div class="document-card">
+            <div class="document-title">${escapeHtml(doc.title)}</div>
+            ${renderDocumentMeta(doc)}
+            <div style="margin: 10px 0;">
+                <span class="status-badge status-${escapeHtml(doc.status.replace(/ /g, '-'))}">${escapeHtml(doc.status)}</span>
+            </div>
+            <button class="btn btn-action" data-id="${escapeHtml(doc.id)}" onclick="viewDocumentDetails(this.dataset.id)" style="margin-top: 10px;">${uiIcon('eye')} Преглед</button>
+        </div>
+    `).join('') : '<div class="empty-state"><p>Няма документи със този статус</p></div>';
+
+    document.getElementById('documentsList').innerHTML = html;
+}
+
+// Clear Filter
+function clearFilter() {
+    document.getElementById('filterStatus').value = '';
+    loadDocuments();
+}
+
+// Load Workflow
+function loadWorkflow() {
+    const html = app.workflowHistory.length > 0 ? app.workflowHistory.slice(-10).reverse().map(event => `
+        <tr>
+            <td>${escapeHtml(event.documentTitle)}</td>
+            <td>${escapeHtml(event.action)}</td>
+            <td>${escapeHtml(event.user)}</td>
+            <td>${formatDate(event.timestamp)}</td>
+        </tr>
+    `).join('') : '<tr><td colspan="4" style="text-align: center; color: #7f8c8d;">Няма история</td></tr>';
+
+    document.getElementById('workflowTable').innerHTML = html;
+}
+
+// Add Workflow Event
+function addWorkflowEvent(docId, action, details) {
+    const doc = app.documents.find(d => d.id === docId);
+    if (!doc) return;
+
+    app.workflowHistory.push({
+        documentId: docId,
+        documentTitle: doc.title,
+        action: action,
+        details: details,
+        user: app.currentUser.name,
+        timestamp: new Date().toISOString()
+    });
+}
+
+// Load Users
+function loadUsers() {
+    const filter = document.getElementById('userStatusFilter').value;
+    const visibleUsers = app.users.filter(user => filter === 'всички' || user.status === filter);
+    const html = visibleUsers.length > 0 ? visibleUsers.map(user => `
+        <tr>
+            <td>${escapeHtml(user.name)}</td>
+            <td>${escapeHtml(user.role)}</td>
+            <td><span class="status-badge ${user.status === 'активен' ? 'user-status-active' : 'user-status-inactive'}">${escapeHtml(user.status)}</span></td>
+            <td>
+                ${app.currentUser.role === 'администратор' && user.id !== app.currentUser.id
+                    ? `<button class="btn btn-action" data-id="${escapeHtml(user.id)}" onclick="toggleUserStatus(this.dataset.id)">${user.status === 'активен' ? 'Деактивирай' : 'Активирай'}</button>`
+                    : '-'}
+            </td>
+        </tr>
+    `).join('') : `<tr><td colspan="4" style="text-align: center; color: #7f8c8d;">Няма ${filter === 'деактивиран' ? 'деактивирани' : filter === 'активен' ? 'активни' : ''} потребители</td></tr>`;
+
+    document.getElementById('usersTable').innerHTML = html;
+}
+
+async function toggleUserStatus(userId) {
+    const user = app.users.find(item => item.id === userId);
+    if (!user || app.currentUser.role !== 'администратор') return;
+    const status = user.status === 'активен' ? 'деактивиран' : 'активен';
+    const { error } = await supabase.rpc('dms_set_profile_status', { p_id: userId, p_status: status });
+    if (error) {
+        showAlert(`Статусът не беше променен: ${error.message}`, 'error');
+        return;
+    }
+    try {
+        await loadDataFromStorage();
+        loadUsers();
+        showAlert('Статусът е актуализиран.', 'success');
+    } catch (reloadError) {
+        showStartupError(reloadError);
+    }
+}
+
+// Load Reports
+function loadReports() {
+    // Status Report
+    const statusCount = {};
+    app.documents.forEach(d => {
+        statusCount[d.status] = (statusCount[d.status] || 0) + 1;
+    });
+
+    const statusHtml = Object.entries(statusCount).map(([status, count]) => `
+        <div style="display: flex; justify-content: space-between; padding: 8px; border-bottom: 1px solid #ecf0f1;">
+            <span>${escapeHtml(status)}</span>
+            <strong>${count}</strong>
+        </div>
+    `).join('') || '<p style="color: #7f8c8d;">Няма данни</p>';
+
+    document.getElementById('statusReport').innerHTML = statusHtml;
+
+    // Category Report
+    const categoryCount = {};
+    app.documents.forEach(d => {
+        const category = d.type || d.category || 'Не е посочен';
+        categoryCount[category] = (categoryCount[category] || 0) + 1;
+    });
+
+    const categoryHtml = Object.entries(categoryCount).map(([category, count]) => `
+        <div style="display: flex; justify-content: space-between; padding: 8px; border-bottom: 1px solid #ecf0f1;">
+            <span>${escapeHtml(category)}</span>
+            <strong>${count}</strong>
+        </div>
+    `).join('') || '<p style="color: #7f8c8d;">Няма данни</p>';
+
+    document.getElementById('categoryReport').innerHTML = categoryHtml;
+
+    // User Activity Report
+    const userActivity = {};
+    app.workflowHistory.forEach(event => {
+        userActivity[event.user] = (userActivity[event.user] || 0) + 1;
+    });
+
+    const userHtml = Object.entries(userActivity).map(([user, count]) => `
+        <div style="display: flex; justify-content: space-between; padding: 8px; border-bottom: 1px solid #ecf0f1;">
+            <span>${escapeHtml(user)}</span>
+            <strong>${count} действия</strong>
+        </div>
+    `).join('') || '<p style="color: #7f8c8d;">Няма данни</p>';
+
+    document.getElementById('userActivityReport').innerHTML = userHtml;
+}
+
+// Modal Functions
+function closeModal(modalId) {
+    document.getElementById(modalId).classList.remove('active');
+}
+
+// Show Alert
+function showAlert(message, type = 'info') {
+    const alert = document.createElement('div');
+    alert.className = `alert alert-${type}`;
+    alert.textContent = message;
+    alert.style.position = 'fixed';
+    alert.style.top = '20px';
+    alert.style.right = '20px';
+    alert.style.zIndex = '2000';
+    alert.style.maxWidth = '300px';
+
+    document.body.appendChild(alert);
+
+    setTimeout(() => alert.remove(), 3000);
+}
+
+// Utility Functions
+function uiIcon(name) {
+    return `<svg class="icon" aria-hidden="true"><use href="#icon-${name}"></use></svg>`;
+}
+
+function formatDate(dateString) {
+    if (!dateString || Number.isNaN(new Date(dateString).getTime())) return 'Не е посочена';
+    const date = new Date(dateString);
+    return date.toLocaleString('bg-BG');
+}
+
+function documentDisplayDate(doc) {
+    return doc.excelSource
+        ? `Регистрация: ${escapeHtml(doc.dateReceived || 'Не е посочена')}`
+        : formatDate(doc.createdAt);
+}
+
+function escapeHtml(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, char => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    })[char]);
+}
+
+function excelColumnLabel(sheet, index) {
+    const correspondence = sheet === 'РЕГ-кореспонденция';
+    const labels = correspondence
+        ? ['№ запис', 'Вх/Изх', 'Външен изходящ №', 'От/до институция', 'Скрита колона E', 'Код на звено', 'Код на звено (числов)', 'Пореден № на документ', '№ на свързан документ', 'Скрита колона J', 'Скрита колона K', 'Скрита колона L', 'Дата на регистрация', 'Регистрационен №', 'Пояснение', 'ПУП', 'Бзп', 'ПЖПС', 'ООП', 'ОУП', 'УС', 'ЧР', 'МТС']
+        : ['№ запис', 'Код на звено', 'Код на звено (числов)', 'Пореден № на заповед', 'Скрита колона E', 'Скрита колона F', 'Скрита колона G', 'Дата на регистрация', 'Регистрационен №', 'Пояснение', 'ПУП', 'Бзп', 'ПЖПС', 'ООП', 'ОУП', 'ТИО', 'ЧР', 'МТС'];
+    return labels[index] || `Колона ${index + 1}`;
+}
+
+function highlightSearchTerm(text, term) {
+    const regex = new RegExp(`(${term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi');
+    return String(text).split(regex).map((part, index) =>
+        index % 2 ? `<mark style="background: #fff3cd; padding: 2px;">${escapeHtml(part)}</mark>` : escapeHtml(part)
+    ).join('');
+}
+
+// Logout
+async function logout() {
+    if (confirm('Сигурни ли сте, че искате да излезете?')) {
+        try {
+            const { error } = await supabase.auth.signOut();
+            if (error) throw error;
+            app.currentUser = null;
+            location.reload();
+        } catch (error) {
+            showAlert(`Неуспешно излизане: ${error.message}`, 'error');
+        }
+    }
+}
+
+// Initialize when page loads
+Object.assign(window, {
+    handleLogin, switchSection, loadRegistry, clearRegistryFilters, filterDocuments,
+    clearFilter, createDocument, performSearch, loadUsers, closeModal, logout,
+    viewDocumentDetails, editDocument, approveDocument, rejectDocument, toggleUserStatus,
+    addToRegistry, showVersionHistory, uploadAttachment, downloadAttachment
+});
+window.addEventListener('DOMContentLoaded', initApp);
