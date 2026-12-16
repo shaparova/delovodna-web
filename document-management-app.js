@@ -65,67 +65,19 @@ function showStartupError(error) {
 async function loadDataFromStorage() {
     const { data: state, error } = await supabase.rpc('dms_get_state');
     if (error) {
-        // Check if error is due to missing profile - try to create it
-        if (error.message && error.message.includes('profile')) {
-            await createUserProfileIfMissing();
-            // Try again
-            const { data: retryState, error: retryError } = await supabase.rpc('dms_get_state');
-            if (retryError) throw retryError;
-            if (!retryState || !retryState.currentUser) throw new Error('Няма активен потребителски профил след създаване.');
-            state = retryState;
-        } else {
-            throw error;
+        // Липсващ или деактивиран профил: потребителят не е поканен в системата.
+        if (error.code === '42501') {
+            throw new Error('Нямате достъп до системата. Профилът ви не е активиран от администратор.');
         }
+        throw error;
     }
-    if (!state || !state.currentUser) {
-        // Try to create profile if missing
-        await createUserProfileIfMissing();
-        const { data: retryState, error: retryError } = await supabase.rpc('dms_get_state');
-        if (retryError) throw retryError;
-        if (!retryState || !retryState.currentUser) throw new Error('Няма активен потребителски профил.');
-        state = retryState;
-    }
+    if (!state || !state.currentUser) throw new Error('Нямате достъп до системата. Профилът ви не е активиран от администратор.');
     revision = state.revision;
     app.currentUser = state.currentUser;
     app.documents = state.documents;
     app.users = state.users;
     app.versions = state.versions;
     app.workflowHistory = state.workflowHistory;
-}
-
-async function createUserProfileIfMissing() {
-    try {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (!user) return;
-        
-        // Check if profile already exists
-        const { data: existingProfile } = await supabase
-            .from('dms_profiles')
-            .select('id')
-            .eq('id', user.id)
-            .single();
-        
-        if (existingProfile) return; // Profile already exists
-        
-        // Create default admin profile for new user
-        const { error } = await supabase
-            .from('dms_profiles')
-            .insert({
-                id: user.id,
-                name: user.email || 'Потребител',
-                role: 'администратор',
-                status: 'активен',
-                department: 'admin',
-                department_name: 'Администрация'
-            });
-        
-        if (error) {
-            console.error('Error creating profile:', error);
-            // Don't throw, let dms_get_state fail with more info
-        }
-    } catch (error) {
-        console.error('Error in createUserProfileIfMissing:', error);
-    }
 }
 
 async function saveToStorage() {
@@ -186,6 +138,7 @@ const ORGANIZATION = {
 };
 
 // Show Login Screen
+// Достъпът е само с покана: профилите се създават от администратор в Supabase.
 function showLoginScreen() {
     document.body.innerHTML = `
         <main class="login-shell">
@@ -193,8 +146,8 @@ function showLoginScreen() {
                 <span class="brand-mark" aria-hidden="true">IE</span>
                 <span class="section-kicker">Ивкони Експрес · Деловодна система</span>
                 <h1>Добре дошли</h1>
-                <p class="section-description" id="authDescription">Влезте, за да продължите към работното си пространство.</p>
-                
+                <p class="section-description">Влезте, за да продължите към работното си пространство.</p>
+
                 <form id="authForm">
                     <div class="form-group">
                         <label for="authEmail">Имейл</label>
@@ -204,63 +157,15 @@ function showLoginScreen() {
                         <label for="authPassword">Парола</label>
                         <input type="password" id="authPassword" autocomplete="current-password" required>
                     </div>
-                    <div class="form-group" id="confirmPasswordGroup" style="display:none;">
-                        <label for="confirmPassword">Потвърди парола</label>
-                        <input type="password" id="confirmPassword" autocomplete="new-password">
-                    </div>
                     <button type="submit" class="btn btn-primary" id="authSubmitBtn">Вход</button>
                 </form>
-                
-                <p class="login-note">
-                    <span id="toggleText">Няма профил? <a href="#" id="toggleAuthLink">Регистрирай се</a></span>
-                </p>
-                <p class="login-note">Всеки потребител влиза със собствен профил.</p>
+
+                <p class="login-note">Достъпът е само за поканени служители. Ако нямате профил, обърнете се към администратора на системата.</p>
             </div>
         </main>
     `;
-    
-    // Setup event listeners
-    document.getElementById('authForm').addEventListener('submit', handleAuth);
-    document.getElementById('toggleAuthLink').addEventListener('click', (e) => {
-        e.preventDefault();
-        toggleAuthMode();
-    });
-}
 
-function toggleAuthMode() {
-    const isLoginMode = document.getElementById('authSubmitBtn').textContent === 'Вход';
-    const confirmGroup = document.getElementById('confirmPasswordGroup');
-    const description = document.getElementById('authDescription');
-    const submitBtn = document.getElementById('authSubmitBtn');
-    const toggleText = document.getElementById('toggleText');
-    
-    if (isLoginMode) {
-        // Switch to signup
-        confirmGroup.style.display = 'block';
-        description.textContent = 'Създайте нов профил за начало.';
-        submitBtn.textContent = 'Регистрирай се';
-        toggleText.innerHTML = 'Вече имаш профил? <a href="#" onclick="toggleAuthMode(); return false;">Влез</a>';
-        document.getElementById('authForm').onsubmit = handleSignup;
-    } else {
-        // Switch to login
-        confirmGroup.style.display = 'none';
-        description.textContent = 'Влезте, за да продължите към работното си пространство.';
-        submitBtn.textContent = 'Вход';
-        toggleText.innerHTML = 'Няма профил? <a href="#" onclick="toggleAuthMode(); return false;">Регистрирай се</a>';
-        document.getElementById('authForm').onsubmit = handleLogin;
-    }
-}
-
-// Handle Auth (Login or Signup)
-async function handleAuth(event) {
-    event.preventDefault();
-    const isSignup = document.getElementById('authSubmitBtn').textContent === 'Регистрирай се';
-    
-    if (isSignup) {
-        await handleSignup(event);
-    } else {
-        await handleLogin(event);
-    }
+    document.getElementById('authForm').addEventListener('submit', handleLogin);
 }
 
 // Handle Login
@@ -275,62 +180,6 @@ async function handleLogin(event) {
         location.reload();
     } catch (error) {
         alert(error.message);
-    }
-}
-
-// Handle Signup
-async function handleSignup(event) {
-    event.preventDefault();
-    const email = document.getElementById('authEmail').value.trim();
-    const password = document.getElementById('authPassword').value;
-    const confirmPassword = document.getElementById('confirmPassword').value;
-    
-    if (password !== confirmPassword) {
-        alert('Паролите не съвпадат');
-        return;
-    }
-    
-    if (password.length < 6) {
-        alert('Паролата трябва да е поне 6 символа');
-        return;
-    }
-    
-    try {
-        // Sign up new user
-        const { data, error } = await supabase.auth.signUp({ email, password });
-        if (error) throw error;
-        
-        // Create profile for new user
-        if (data.user) {
-            const profileError = await createUserProfile(data.user.id, email);
-            if (profileError) {
-                console.error('Warning: Profile creation failed:', profileError);
-                alert(`Регистрирането е успешно, но профилът е неуспешен. Моля опитайте да влезете.\nГрешка: ${profileError.message}`);
-            } else {
-                alert('Регистрирането е успешно! Влезте със вашите учетни данни.');
-                toggleAuthMode(); // Switch back to login mode
-            }
-        }
-    } catch (error) {
-        alert('Регистрирането неуспешно: ' + error.message);
-    }
-}
-
-async function createUserProfile(userId, email) {
-    try {
-        const { error } = await supabase
-            .from('dms_profiles')
-            .insert({
-                id: userId,
-                name: email.split('@')[0],
-                role: 'служител',
-                status: 'активен',
-                department: 'general',
-                department_name: 'Персонал'
-            });
-        return error;
-    } catch (error) {
-        return error;
     }
 }
 
