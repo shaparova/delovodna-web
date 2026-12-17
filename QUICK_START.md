@@ -22,7 +22,7 @@ Go to: https://supabase.com/dashboard/project/nvwwdksdvocnxgckedid/auth/users
 
 Click **Create User**:
 - Email: `admin@example.com`
-- Password: `Admin123!` (choose your own)
+- Password: Choose a strong unique password in Supabase Auth
 
 Then run this in SQL Editor:
 
@@ -56,7 +56,7 @@ Browser opens at: http://127.0.0.1:5173/
 
 Login with:
 - Email: `admin@example.com`
-- Password: `Admin123!`
+- Password: Use the password set in Supabase Auth
 
 ✅ When done: See document list after login
 
@@ -73,7 +73,7 @@ Then:
 3. Select this repository
 4. Add environment variables:
    - `VITE_SUPABASE_URL` = `https://nvwwdksdvocnxgckedid.supabase.co`
-   - `VITE_SUPABASE_ANON_KEY` = `sb_publishable_YF2KhapZFXn7B8nyxU0V5A_d84X_sfR`
+   - `VITE_SUPABASE_ANON_KEY` = your publishable key
 5. Deploy!
 
 ✅ When done: Visit your Netlify site URL
@@ -84,8 +84,8 @@ Then:
 
 ```
 Supabase URL:      https://nvwwdksdvocnxgckedid.supabase.co
-Publishable Key:   sb_publishable_YF2KhapZFXn7B8nyxU0V5A_d84X_sfR
-Database Password: iNw2Dm9ycIHzFEGM
+Publishable Key:   YOUR_PUBLISHABLE_KEY
+Database Password: Store in a password manager or deployment secret store
 Admin Email:       admin@example.com
 ```
 

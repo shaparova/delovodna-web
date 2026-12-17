@@ -32,7 +32,7 @@ def create_profile_and_confirm():
         # This will likely fail, but we can try
         
     headers = {
-        "apikey": SERVICE_ROLE_KEY or "sb_publishable_YF2KhapZFXn7B8nyxU0V5A_d84X_sfR",
+        "apikey": SERVICE_ROLE_KEY,
         "Authorization": f"Bearer {SERVICE_ROLE_KEY or 'your_service_role_key'}",
         "Content-Type": "application/json"
     }

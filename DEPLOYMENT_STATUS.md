@@ -173,7 +173,7 @@ Database:         postgres
 ### Application Configuration
 ```env
 VITE_SUPABASE_URL=https://nvwwdksdvocnxgckedid.supabase.co
-VITE_SUPABASE_ANON_KEY=sb_publishable_YF2KhapZFXn7B8nyxU0V5A_d84X_sfR
+VITE_SUPABASE_ANON_KEY=YOUR_PUBLISHABLE_KEY
 ```
 
 ### File Structure

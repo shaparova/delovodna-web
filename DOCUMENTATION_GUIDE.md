@@ -166,7 +166,7 @@ npm run test
 ```
 Project: Delovodna-Web
 URL: https://nvwwdksdvocnxgckedid.supabase.co
-Anon Key: sb_publishable_YF2KhapZFXn7B8nyxU0V5A_d84X_sfR
+Anon Key: YOUR_PUBLISHABLE_KEY
 ```
 
 ### Таблици

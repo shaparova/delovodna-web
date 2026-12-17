@@ -12,7 +12,7 @@ async function deploySchema() {
   
   if (!dbPassword) {
     console.error('Error: SUPABASE_DB_PASSWORD environment variable is required');
-    console.error('This was provided when you created the Supabase project (iNw2Dm9ycIHzFEGM)');
+    console.error('Set it securely in your local environment or deployment secret store.');
     process.exit(1);
   }
 

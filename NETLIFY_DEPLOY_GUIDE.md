@@ -82,7 +82,7 @@ git push -u origin main
 3. Publish directory: dist
 4. Environment variables:
    - VITE_SUPABASE_URL = https://nvwwdksdvocnxgckedid.supabase.co
-   - VITE_SUPABASE_ANON_KEY = sb_publishable_YF2KhapZFXn7B8nyxU0V5A_d84X_sfR
+   - VITE_SUPABASE_ANON_KEY = YOUR_PUBLISHABLE_KEY
 5. Trigger deploy
 ```
 
@@ -134,7 +134,7 @@ netlify deploy --prod
 Site settings → Build & deploy → Environment variables
 
 VITE_SUPABASE_URL = https://nvwwdksdvocnxgckedid.supabase.co
-VITE_SUPABASE_ANON_KEY = sb_publishable_YF2KhapZFXn7B8nyxU0V5A_d84X_sfR
+VITE_SUPABASE_ANON_KEY = YOUR_PUBLISHABLE_KEY
 ```
 
 Те вече са в `.env` файла, но Netlify трябва да ги знае при build време.

@@ -41,7 +41,7 @@
       - Publish directory: `dist`
    7. Add environment variables:
       - `VITE_SUPABASE_URL` = `https://nvwwdksdvocnxgckedid.supabase.co`
-      - `VITE_SUPABASE_ANON_KEY` = `sb_publishable_YF2KhapZFXn7B8nyxU0V5A_d84X_sfR`
+      - `VITE_SUPABASE_ANON_KEY` = `YOUR_PUBLISHABLE_KEY`
    8. Deploy!
 
    **Опция Б: Директно deploy на dist папката**
@@ -69,7 +69,7 @@
 ### Supabase Проект
 - **Project ID**: nvwwdksdvocnxgckedid
 - **URL**: https://nvwwdksdvocnxgckedid.supabase.co
-- **Анон Key**: sb_publishable_YF2KhapZFXn7B8nyxU0V5A_d84X_sfR
+- **Анон Key**: configured in the secret environment
 - **Таблици**: dms_profiles, dms_state, dms_attachments
 - **Функции**: dms_get_state, dms_save_state, dms_active_role и други
 

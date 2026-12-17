@@ -250,12 +250,12 @@ All installed via `npm install`. No external CDN dependencies.
 - **Project ID:** nvwwdksdvocnxgckedid
 - **URL:** https://nvwwdksdvocnxgckedid.supabase.co
 - **Region:** eu-west-1 (West EU - Ireland)
-- **Database Password:** iNw2Dm9ycIHzFEGM (keep secure!)
+- **Database Password:** Store in a password manager and deployment secrets; never commit it
 
 ### Environment Variables (.env)
 ```env
 VITE_SUPABASE_URL=https://nvwwdksdvocnxgckedid.supabase.co
-VITE_SUPABASE_ANON_KEY=sb_publishable_YF2KhapZFXn7B8nyxU0V5A_d84X_sfR
+VITE_SUPABASE_ANON_KEY=YOUR_PUBLISHABLE_KEY
 ```
 
 ### Admin User (To Be Created After Schema Deployment)

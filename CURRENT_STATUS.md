@@ -147,7 +147,7 @@ Already implemented in schema:
 ### Environment Variables (in .env)
 ```env
 VITE_SUPABASE_URL=https://nvwwdksdvocnxgckedid.supabase.co
-VITE_SUPABASE_ANON_KEY=sb_publishable_YF2KhapZFXn7B8nyxU0V5A_d84X_sfR
+VITE_SUPABASE_ANON_KEY=YOUR_PUBLISHABLE_KEY
 ```
 
 ### Supabase Project
@@ -155,7 +155,7 @@ VITE_SUPABASE_ANON_KEY=sb_publishable_YF2KhapZFXn7B8nyxU0V5A_d84X_sfR
 Project ID:           nvwwdksdvocnxgckedid
 URL:                  https://nvwwdksdvocnxgckedid.supabase.co
 Region:               eu-west-1 (West EU - Ireland)
-Database Password:    iNw2Dm9ycIHzFEGM
+Database Password:    [Store in a password manager and deployment secrets]
 ```
 
 ### Admin User (To Be Created)
@@ -247,7 +247,7 @@ status = 200
 ```env
 # Supabase Configuration
 VITE_SUPABASE_URL=https://nvwwdksdvocnxgckedid.supabase.co
-VITE_SUPABASE_ANON_KEY=sb_publishable_YF2KhapZFXn7B8nyxU0V5A_d84X_sfR
+VITE_SUPABASE_ANON_KEY=YOUR_PUBLISHABLE_KEY
 ```
 
 ---
@@ -291,7 +291,7 @@ git push origin main
 
 ## ⚠️ Important Notes
 
-1. **Database Password:** `iNw2Dm9ycIHzFEGM` - Store securely, do not share
+1. **Database Password:** Store securely in a password manager and deployment secrets; never commit it
 2. **Environment File:** `.env` is excluded from Git (security)
 3. **Schema Deployment:** Most critical next step - blocks all other development
 4. **User Creation:** Required before testing login functionality

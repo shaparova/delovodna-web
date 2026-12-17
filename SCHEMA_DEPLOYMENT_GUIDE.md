@@ -158,7 +158,7 @@ If you have PostgreSQL client installed:
 
 ```bash
 # From the project directory
-psql "postgresql://postgres:iNw2Dm9ycIHzFEGM@db.nvwwdksdvocnxgckedid.supabase.co:5432/postgres" < supabase/schema.sql
+psql "$SUPABASE_DATABASE_URL" < supabase/schema.sql
 ```
 
 **Advantages:**
@@ -199,7 +199,7 @@ Already prepared for you:
 
 ```bash
 # From the project directory
-export SUPABASE_DB_PASSWORD=iNw2Dm9ycIHzFEGM
+export SUPABASE_DB_PASSWORD=<database_password_from_supabase>
 node deploy-schema.mjs
 ```
 

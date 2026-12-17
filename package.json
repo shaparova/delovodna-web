@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
-    "test": "node --test"
+    "test": "node --test test/password-validation.test.js test/upload-validation.test.js"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.4",

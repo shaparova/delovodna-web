@@ -9,7 +9,9 @@ from datetime import datetime
 
 # Supabase credentials from .env
 SUPABASE_URL = "https://nvwwdksdvocnxgckedid.supabase.co"
-SUPABASE_ANON_KEY = "sb_publishable_YF2KhapZFXn7B8nyxU0V5A_d84X_sfR"
+SUPABASE_ANON_KEY = os.environ.get("VITE_SUPABASE_ANON_KEY")
+if not SUPABASE_ANON_KEY:
+    raise RuntimeError("VITE_SUPABASE_ANON_KEY environment variable is required")
 
 # User info - needs to match a Supabase Auth user
 USER_EMAIL = "shaparova@abv.bg"

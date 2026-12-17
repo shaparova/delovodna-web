@@ -2,7 +2,6 @@
 # Bootstrap script to set up Supabase
 
 SUPABASE_URL="https://nvwwdksdvocnxgckedid.supabase.co"
-SUPABASE_ANON_KEY="sb_publishable_YF2KhapZFXn7B8nyxU0V5A_d84X_sfR"
 USER_ID="2277f734-77fb-4a9a-b52d-827acd916064"
 
 echo "Setting up Supabase user profile..."

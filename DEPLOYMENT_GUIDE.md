@@ -25,8 +25,8 @@
 Project ID:           nvwwdksdvocnxgckedid
 Project URL:          https://nvwwdksdvocnxgckedid.supabase.co
 Region:               eu-west-1 (West EU - Ireland)
-Database Password:    iNw2Dm9ycIHzFEGM
-Publishable Key:      sb_publishable_YF2KhapZFXn7B8nyxU0V5A_d84X_sfR
+Database Password:    [Store in a password manager and deployment secrets]
+Publishable Key:      YOUR_PUBLISHABLE_KEY
 ```
 
 ### Environment File (.env)
@@ -35,7 +35,7 @@ Located at: `delovodna-web/.env`
 
 ```env
 VITE_SUPABASE_URL=https://nvwwdksdvocnxgckedid.supabase.co
-VITE_SUPABASE_ANON_KEY=sb_publishable_YF2KhapZFXn7B8nyxU0V5A_d84X_sfR
+VITE_SUPABASE_ANON_KEY=YOUR_PUBLISHABLE_KEY
 ```
 
 **⚠️ Security:** Never commit the `.env` file. It's already in `.gitignore`.
@@ -90,7 +90,7 @@ If you have PostgreSQL client installed:
 
 ```bash
 # From the delovodna-web directory:
-psql "postgresql://postgres:iNw2Dm9ycIHzFEGM@db.nvwwdksdvocnxgckedid.supabase.co:5432/postgres" < supabase/schema.sql
+psql "$SUPABASE_DATABASE_URL" < supabase/schema.sql
 ```
 
 ### Method C: Using Node.js Script
@@ -100,7 +100,7 @@ psql "postgresql://postgres:iNw2Dm9ycIHzFEGM@db.nvwwdksdvocnxgckedid.supabase.co
 npm install pg  # Already done, but confirm it's installed
 
 # Set the database password
-export SUPABASE_DB_PASSWORD=iNw2Dm9ycIHzFEGM
+export SUPABASE_DB_PASSWORD=<database_password_from_supabase>
 
 # Run the deployment script
 node deploy-schema.mjs
@@ -120,7 +120,7 @@ After schema deployment, create an admin user for testing:
 2. Click **Create User** button
 3. Enter:
    - **Email:** `admin@example.com`
-   - **Password:** `Admin123!@#` (or your choice)
+   - **Password:** Choose a strong unique password
 4. Click **Create User**
 
 ### Option B: Using SQL Editor
@@ -182,7 +182,7 @@ INSERT INTO public.dms_profiles (id, name, role, status, department, department_
 
 3. **Login with admin credentials:**
    - Email: `admin@example.com`
-   - Password: `Admin123!@#`
+   - Password: Use the password set in Supabase Auth
 
 4. **Verify functionality:**
    - Login should succeed
@@ -231,7 +231,7 @@ INSERT INTO public.dms_profiles (id, name, role, status, department, department_
    - Go to Site settings → Build & deploy → Environment
    - Add variables:
      - `VITE_SUPABASE_URL=https://nvwwdksdvocnxgckedid.supabase.co`
-     - `VITE_SUPABASE_ANON_KEY=sb_publishable_YF2KhapZFXn7B8nyxU0V5A_d84X_sfR`
+     - `VITE_SUPABASE_ANON_KEY=YOUR_PUBLISHABLE_KEY`
 
 5. **Configure netlify.toml** (already created):
    ```toml

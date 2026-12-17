@@ -8,10 +8,14 @@ import json
 from datetime import datetime
 
 SUPABASE_URL = "https://nvwwdksdvocnxgckedid.supabase.co"
-SUPABASE_KEY = "sb_publishable_YF2KhapZFXn7B8nyxU0V5A_d84X_sfR"
+SUPABASE_KEY = os.environ.get("VITE_SUPABASE_ANON_KEY")
+if not SUPABASE_KEY:
+    raise RuntimeError("VITE_SUPABASE_ANON_KEY environment variable is required")
 
 USER_EMAIL = "shaparova@abv.bg"
-USER_PASSWORD = "Test123456!"
+USER_PASSWORD = os.environ.get("SUPABASE_TEST_USER_PASSWORD")
+if not USER_PASSWORD:
+    raise RuntimeError("SUPABASE_TEST_USER_PASSWORD environment variable is required")
 
 def signup_user():
     """Create a new user in Supabase Auth"""
@@ -30,7 +34,6 @@ def signup_user():
     }
     
     print(f"Registering user: {USER_EMAIL}...")
-    print(f"Password: {USER_PASSWORD}")
     
     response = requests.post(url, json=user_data, headers=headers)
     

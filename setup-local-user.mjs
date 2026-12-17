@@ -43,7 +43,6 @@ async function setupUser() {
         
         console.log(`\nUser setup complete!`);
         console.log(`Email: ${email}`);
-        console.log(`Password: Test123456!`);
         console.log(`\nYou can now login at http://127.0.0.1:5173/`);
         
     } catch (error) {
