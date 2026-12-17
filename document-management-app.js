@@ -50,6 +50,11 @@ async function initApp() {
             showForcedPasswordChangeScreen();
             return;
         }
+        if (isAuthSessionError(error)) {
+            await clearCachedAuthSession();
+            showLoginScreen('Сесията е остаряла. Влезте отново с новата парола.');
+            return;
+        }
         if (isPasswordRecovery && supabase) {
             clearPasswordRecoveryUrl();
             showLoginScreen('Линкът за възстановяване е невалиден или е изтекъл. Заявете нов.');
@@ -180,6 +185,7 @@ function showLoginScreen(message = '') {
                     </div>
                     <button type="submit" class="btn btn-primary" id="authSubmitBtn">Вход</button>
                 </form>
+                <button type="button" class="login-reset-button" id="clearAuthSessionBtn">Изчисти запазената сесия</button>
                 <button type="button" class="login-reset-button" id="forgotPasswordBtn">Забравена парола?</button>
                 <p class="form-status" id="authMessage" role="status" aria-live="polite"></p>
                 <p class="login-note">За достъп до системата се обърнете към администратора.</p>
@@ -189,7 +195,44 @@ function showLoginScreen(message = '') {
 
     setFormStatus('authMessage', message);
     document.getElementById('authForm').addEventListener('submit', handleLogin);
+    document.getElementById('clearAuthSessionBtn').addEventListener('click', clearAuthSessionAndReload);
     document.getElementById('forgotPasswordBtn').addEventListener('click', sendPasswordRecovery);
+}
+
+function isAuthSessionError(error) {
+    if (!error) return false;
+    const message = String(error.message || error).toLowerCase();
+    return message.includes('session') ||
+        message.includes('refresh token') ||
+        message.includes('jwt') ||
+        message.includes('token') ||
+        message.includes('authsession') ||
+        message.includes('invalid grant');
+}
+
+async function clearCachedAuthSession() {
+    if (supabase) {
+        try {
+            await supabase.auth.signOut({ scope: 'local' });
+        } catch (error) {
+            console.warn('Локалната сесия не беше изчистена чрез Supabase:', error);
+        }
+    }
+
+    for (const storage of [window.localStorage, window.sessionStorage]) {
+        const keys = [];
+        for (let index = 0; index < storage.length; index += 1) {
+            const key = storage.key(index);
+            if (key && /^sb-.+-auth-token$/.test(key)) keys.push(key);
+        }
+        for (const key of keys) storage.removeItem(key);
+    }
+}
+
+async function clearAuthSessionAndReload() {
+    await clearCachedAuthSession();
+    setFormStatus('authMessage', 'Запазената сесия е изчистена.');
+    location.reload();
 }
 
 function clearPasswordRecoveryUrl(removeMarker = true) {
@@ -421,13 +464,19 @@ async function handleLogin(event) {
     event.preventDefault();
     const email = document.getElementById('authEmail').value.trim();
     const password = document.getElementById('authPassword').value;
+    const button = document.getElementById('authSubmitBtn');
+    button.disabled = true;
+    setFormStatus('authMessage', '');
 
     try {
+        await clearCachedAuthSession();
         const { error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) throw error;
         location.reload();
     } catch (error) {
-        alert(error.message);
+        setFormStatus('authMessage', `Входът не успя: ${error.message}`, 'error');
+    } finally {
+        button.disabled = false;
     }
 }
 
