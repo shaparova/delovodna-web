@@ -1,13 +1,21 @@
 # Supabase backend
 
-Apply `schema.sql` once in a **new** Supabase project using its SQL editor. Enable email/password Auth; disable public signup. Create/invite real users in the Supabase Auth dashboard, then provision each with their actual Auth UUID in the SQL editor:
+Apply `schema.sql` once in a **new** Supabase project using its SQL editor. Enable email/password Auth and disable public signup. Deploy the `admin-create-user` Edge Function from the repository root:
+
+```sh
+supabase functions deploy admin-create-user
+```
+
+The function uses Supabase's managed `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` environment variables. Never expose a service-role key to the browser. It validates the caller's active administrator profile before creating an Auth account and its application profile.
+
+Create the first administrator in the Supabase Auth dashboard, then provision that user with their actual Auth UUID in the SQL editor:
 
 ```sql
 insert into public.dms_profiles (id, name, role, status, department, department_name)
 values ('AUTH-USER-UUID', 'Name', 'администратор', 'активен', 'ИД', 'Department');
 ```
 
-Replace placeholders. Provision the first administrator this way. Roles: `администратор`, `мениджър`, `служител`, `преглед`; statuses: `активен`, `деактивиран`. An active administrator can call `dms_set_profile_status(p_id uuid, p_status text)` for another user; self-deactivation is blocked. Auth user creation, role/name changes and recovery of a locked-out administrator require the dashboard/SQL editor. Never expose a service-role key to a browser. Inactive/missing profiles cannot use the application even with a valid Auth session.
+Replace placeholders. Provision the first administrator this way. After the function is deployed, active administrators can create additional users from the application's **Потребители** screen; the administrator chooses the account's initial password, role and department. Roles: `администратор`, `мениджър`, `служител`, `преглед`; statuses: `активен`, `деактивиран`. An active administrator can call `dms_set_profile_status(p_id uuid, p_status text)` for another user; self-deactivation is blocked. Profile recovery for a locked-out administrator still requires the dashboard/SQL editor. Inactive/missing profiles cannot use the application even with a valid Auth session.
 
 ## API contract
 

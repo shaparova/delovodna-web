@@ -639,6 +639,52 @@
             <!-- Users Section -->
             <div id="users" class="section">
                 <h3>Управление на потребители</h3>
+                <div class="user-create-panel" id="userCreatePanel" hidden>
+                    <h4>Създаване на потребител</h4>
+                    <form id="userCreateForm" onsubmit="createUser(event)">
+                        <div class="user-create-grid">
+                            <div class="form-group">
+                                <label for="newUserName">Име</label>
+                                <input type="text" id="newUserName" maxlength="120" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="newUserEmail">Имейл</label>
+                                <input type="email" id="newUserEmail" maxlength="254" autocomplete="off" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="newUserPassword">Начална парола</label>
+                                <input type="password" id="newUserPassword" minlength="6" autocomplete="new-password" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="newUserRole">Роля</label>
+                                <select id="newUserRole" required>
+                                    <option value="администратор">Администратор</option>
+                                    <option value="мениджър">Мениджър</option>
+                                    <option value="служител" selected>Служител</option>
+                                    <option value="преглед">Преглед</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label for="newUserDepartment">Звено</label>
+                                <select id="newUserDepartment" required>
+                                    <option value="admin">Администрация</option>
+                                    <option value="ИД">ИД — Изпълнителен Директор</option>
+                                    <option value="ПУП">ПУП — Планиране и управление на превозите</option>
+                                    <option value="Бзп">Бзп — Безопасност</option>
+                                    <option value="ПЖПС">ПЖПС — Експлоатация и ремонт на ПЖПС</option>
+                                    <option value="ООП">ООП — Организация и отчет на превозите</option>
+                                    <option value="ОУП">ОУП — Оперативно управление на превозите</option>
+                                    <option value="УС">УС — Управление на собствеността</option>
+                                    <option value="ЧР">ЧР — Човешки ресурси и административно обслужване</option>
+                                    <option value="МТС">МТС — Материално техническо снабдяване</option>
+                                    <option value="ЖиС">ЖиС — Жалби и сигнали</option>
+                                </select>
+                            </div>
+                        </div>
+                        <button type="submit" class="btn btn-primary">Създай потребител</button>
+                        <p class="filter-hint">Предайте началната парола на потребителя по защитен канал.</p>
+                    </form>
+                </div>
                 <div class="user-toolbar">
                     <div class="user-filter">
                         <label for="userStatusFilter">Показване</label>
@@ -648,7 +694,6 @@
                             <option value="всички">Всички</option>
                         </select>
                     </div>
-                    <p class="filter-hint">Новите профили се създават от администратора в Supabase.</p>
                 </div>
                 <div class="table-wrap"><table class="table">
                     <thead>

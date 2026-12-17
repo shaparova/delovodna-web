@@ -669,6 +669,24 @@ textarea { min-height: 130px; }
     margin: 20px 0 16px;
 }
 
+.user-create-panel {
+    margin-top: 20px;
+    padding: 18px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+}
+
+.user-create-panel h4 {
+    margin: 0 0 14px;
+}
+
+.user-create-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0 16px;
+}
+
 .user-filter {
     width: min(100%, 220px);
 }
@@ -738,6 +756,7 @@ textarea { min-height: 130px; }
     .user-info { gap: 5px; }
     .section-heading { align-items: flex-start; }
     .form-row { grid-template-columns: 1fr; gap: 0; }
+    .user-create-grid { grid-template-columns: 1fr; gap: 0; }
     .reports-grid { grid-template-columns: 1fr; }
 }
 
