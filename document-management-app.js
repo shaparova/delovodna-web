@@ -896,7 +896,12 @@ async function createUser(event) {
         const { error } = await supabase.functions.invoke('admin-create-user', { body: payload });
         if (error) throw error;
     } catch (error) {
-        showAlert(`Потребителят не беше създаден: ${error.message}`, 'error');
+        let message = error.message;
+        if (error.context instanceof Response) {
+            const responseBody = await error.context.clone().json().catch(() => null);
+            if (typeof responseBody?.error === 'string') message = responseBody.error;
+        }
+        showAlert(`Потребителят не беше създаден: ${message}`, 'error');
         return;
     }
 
