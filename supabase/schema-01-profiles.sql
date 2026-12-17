@@ -8,3 +8,5 @@ create table public.dms_profiles (
   department_name text not null default '',
   created_at timestamptz not null default now()
 );
+
+grant select, insert on public.dms_profiles to service_role;

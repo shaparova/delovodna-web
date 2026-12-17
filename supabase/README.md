@@ -6,7 +6,7 @@ Apply `schema.sql` once in a **new** Supabase project using its SQL editor. Enab
 supabase functions deploy admin-create-user
 ```
 
-The function uses Supabase's managed `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` environment variables. Never expose a service-role key to the browser. It validates the caller's active administrator profile before creating an Auth account and its application profile.
+The function uses Supabase's managed `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` environment variables. Never expose a service-role key to the browser. The schema grants `service_role` only `SELECT` and `INSERT` on `dms_profiles` for this function; application clients still cannot create profiles directly. The function validates the caller's active administrator profile before creating an Auth account and its application profile.
 
 Create the first administrator in the Supabase Auth dashboard, then provision that user with their actual Auth UUID in the SQL editor:
 

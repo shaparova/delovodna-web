@@ -38,6 +38,7 @@ alter table public.dms_attachments enable row level security;
 revoke all on public.dms_state, public.dms_profiles, public.dms_attachments from public, anon, authenticated;
 grant select on public.dms_profiles, public.dms_attachments to authenticated;
 grant insert on public.dms_attachments to authenticated;
+grant select, insert on public.dms_profiles to service_role;
 
 create function public.dms_active_role() returns text
 language sql stable security definer set search_path = '' as $$
