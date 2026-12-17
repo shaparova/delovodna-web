@@ -639,6 +639,28 @@
             <!-- Users Section -->
             <div id="users" class="section">
                 <h3>Управление на потребители</h3>
+                <div class="user-create-panel password-panel">
+                    <h4>Смяна на моята парола</h4>
+                    <form id="changePasswordForm" onsubmit="changeOwnPassword(event)">
+                        <div class="user-create-grid">
+                            <div class="form-group">
+                                <label for="currentPassword">Текуща парола</label>
+                                <input type="password" id="currentPassword" autocomplete="current-password" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="newPassword">Нова парола</label>
+                                <input type="password" id="newPassword" minlength="6" autocomplete="new-password" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="newPasswordConfirm">Повторете новата парола</label>
+                                <input type="password" id="newPasswordConfirm" minlength="6" autocomplete="new-password" required>
+                            </div>
+                        </div>
+                        <button type="submit" class="btn btn-primary">Смени паролата</button>
+                        <p class="filter-hint">Ще трябва да потвърдите текущата си парола. Минимум 6 символа за новата.</p>
+                        <p class="form-status" id="changePasswordMessage" role="status" aria-live="polite"></p>
+                    </form>
+                </div>
                 <div class="user-create-panel" id="userCreatePanel" hidden>
                     <h4>Създаване на потребител</h4>
                     <form id="userCreateForm" onsubmit="createUser(event)">

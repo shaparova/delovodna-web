@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { validateAttachment } from './upload-validation.js';
+import { validateNewPassword } from './password-validation.js';
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
@@ -16,11 +17,21 @@ let app = {
 };
 
 async function initApp() {
+    const isPasswordRecovery = new URLSearchParams(window.location.search).get('password-recovery') === '1';
     try {
         if (!supabaseUrl || !supabaseKey) throw new Error('Липсват настройките за Supabase. Вижте инструкциите за инсталация.');
         supabase = createClient(supabaseUrl, supabaseKey);
         const { data, error } = await supabase.auth.getSession();
         if (error) throw error;
+        if (isPasswordRecovery) {
+            if (!data.session) {
+                clearPasswordRecoveryUrl();
+                showLoginScreen('Линкът за възстановяване е невалиден или е изтекъл. Заявете нов.');
+                return;
+            }
+            showPasswordRecoveryScreen();
+            return;
+        }
         if (!data.session) {
             showLoginScreen();
             return;
@@ -28,6 +39,11 @@ async function initApp() {
         await loadDataFromStorage();
     } catch (error) {
         console.error('Грешка при зареждане на системата:', error);
+        if (isPasswordRecovery && supabase) {
+            clearPasswordRecoveryUrl();
+            showLoginScreen('Линкът за възстановяване е невалиден или е изтекъл. Заявете нов.');
+            return;
+        }
         showStartupError(error);
         return;
     }
@@ -132,7 +148,8 @@ const ORGANIZATION = {
 };
 
 // Show Login Screen
-function showLoginScreen() {
+function showLoginScreen(message = '') {
+    clearPasswordRecoveryUrl();
     document.body.innerHTML = `
         <main class="login-shell">
             <div class="login-card">
@@ -152,13 +169,169 @@ function showLoginScreen() {
                     </div>
                     <button type="submit" class="btn btn-primary" id="authSubmitBtn">Вход</button>
                 </form>
-                
+                <button type="button" class="login-reset-button" id="forgotPasswordBtn">Забравена парола?</button>
+                <p class="form-status" id="authMessage" role="status" aria-live="polite"></p>
                 <p class="login-note">За достъп до системата се обърнете към администратора.</p>
             </div>
         </main>
     `;
-    
+
+    setFormStatus('authMessage', message);
     document.getElementById('authForm').addEventListener('submit', handleLogin);
+    document.getElementById('forgotPasswordBtn').addEventListener('click', sendPasswordRecovery);
+}
+
+function clearPasswordRecoveryUrl(removeMarker = true) {
+    const url = new URL(window.location.href);
+    url.searchParams.delete('code');
+    if (removeMarker) url.searchParams.delete('password-recovery');
+    url.hash = '';
+    window.history.replaceState({}, document.title, `${url.pathname}${url.search}`);
+}
+
+function setFormStatus(elementId, message, type = '') {
+    const element = document.getElementById(elementId);
+    if (!element) return;
+    element.textContent = message;
+    element.className = `form-status${type ? ` form-status-${type}` : ''}`;
+}
+
+async function sendPasswordRecovery() {
+    const emailInput = document.getElementById('authEmail');
+    emailInput.setCustomValidity('');
+    if (!emailInput.value.trim() || !emailInput.checkValidity()) {
+        emailInput.reportValidity();
+        return;
+    }
+
+    const button = document.getElementById('forgotPasswordBtn');
+    button.disabled = true;
+    setFormStatus('authMessage', '');
+    try {
+        const redirectUrl = new URL(window.location.pathname, window.location.origin);
+        redirectUrl.searchParams.set('password-recovery', '1');
+        const { error } = await supabase.auth.resetPasswordForEmail(emailInput.value.trim(), {
+            redirectTo: redirectUrl.toString()
+        });
+        if (error) throw error;
+        setFormStatus('authMessage', 'Ако има профил с този имейл, ще получите инструкции за смяна на паролата.', 'success');
+    } catch (error) {
+        console.error('Заявката за възстановяване на парола не беше изпратена:', error);
+        setFormStatus('authMessage', `Заявката не беше изпратена: ${error.message}`, 'error');
+    } finally {
+        button.disabled = false;
+    }
+}
+
+function showPasswordRecoveryScreen() {
+    clearPasswordRecoveryUrl(false);
+    document.body.innerHTML = `
+        <main class="login-shell">
+            <div class="login-card">
+                <span class="brand-mark" aria-hidden="true">IE</span>
+                <span class="section-kicker">Ивкони Експрес · Деловодна система</span>
+                <h1>Нова парола</h1>
+                <p class="section-description">Изберете нова парола за профила си.</p>
+                <form id="passwordRecoveryForm">
+                    <div class="form-group">
+                        <label for="recoveryPassword">Нова парола</label>
+                        <input type="password" id="recoveryPassword" minlength="6" autocomplete="new-password" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="recoveryPasswordConfirm">Повторете новата парола</label>
+                        <input type="password" id="recoveryPasswordConfirm" minlength="6" autocomplete="new-password" required>
+                    </div>
+                    <button type="submit" class="btn btn-primary" id="recoveryPasswordSubmit">Запази новата парола</button>
+                </form>
+                <p class="form-status" id="recoveryPasswordMessage" role="status" aria-live="polite"></p>
+                <button type="button" class="login-reset-button" id="cancelPasswordRecovery">Назад към вход</button>
+            </div>
+        </main>
+    `;
+
+    document.getElementById('passwordRecoveryForm').addEventListener('submit', handlePasswordRecovery);
+    document.getElementById('cancelPasswordRecovery').addEventListener('click', cancelPasswordRecovery);
+}
+
+async function handlePasswordRecovery(event) {
+    event.preventDefault();
+    const password = document.getElementById('recoveryPassword').value;
+    const confirmation = document.getElementById('recoveryPasswordConfirm').value;
+    const validationError = validateNewPassword(password, confirmation);
+    if (validationError) {
+        setFormStatus('recoveryPasswordMessage', validationError, 'error');
+        return;
+    }
+
+    const button = document.getElementById('recoveryPasswordSubmit');
+    button.disabled = true;
+    setFormStatus('recoveryPasswordMessage', '');
+    try {
+        const { error } = await supabase.auth.updateUser({ password });
+        if (error) throw error;
+
+        const { error: signOutError } = await supabase.auth.signOut();
+        if (signOutError) {
+            console.error('Паролата е сменена, но сесията не беше прекратена:', signOutError);
+            setFormStatus('recoveryPasswordMessage', 'Паролата е сменена, но излизането не успя. Затворете и отворете приложението отново.', 'error');
+            return;
+        }
+        showLoginScreen('Паролата е сменена. Влезте с новата парола.');
+    } catch (error) {
+        console.error('Паролата не беше сменена:', error);
+        setFormStatus('recoveryPasswordMessage', `Паролата не беше сменена: ${error.message}`, 'error');
+    } finally {
+        button.disabled = false;
+    }
+}
+
+async function cancelPasswordRecovery() {
+    const { error } = await supabase.auth.signOut();
+    if (error) {
+        setFormStatus('recoveryPasswordMessage', `Сесията не беше прекратена: ${error.message}`, 'error');
+        return;
+    }
+    showLoginScreen();
+}
+
+async function changeOwnPassword(event) {
+    event.preventDefault();
+    const form = document.getElementById('changePasswordForm');
+    const currentPasswordInput = document.getElementById('currentPassword');
+    const password = document.getElementById('newPassword').value;
+    const confirmation = document.getElementById('newPasswordConfirm').value;
+    const validationError = validateNewPassword(password, confirmation);
+    if (validationError) {
+        setFormStatus('changePasswordMessage', validationError, 'error');
+        return;
+    }
+
+    const button = form.querySelector('button[type="submit"]');
+    button.disabled = true;
+    setFormStatus('changePasswordMessage', '');
+    try {
+        const { data, error: userError } = await supabase.auth.getUser();
+        if (userError) throw userError;
+        if (!data.user || !data.user.email) throw new Error('Не може да се потвърди имейлът на профила.');
+
+        const { error: reauthenticationError } = await supabase.auth.signInWithPassword({
+            email: data.user.email,
+            password: currentPasswordInput.value
+        });
+        if (reauthenticationError) throw new Error('Текущата парола е грешна.');
+
+        const { error: updateError } = await supabase.auth.updateUser({ password });
+        if (updateError) throw updateError;
+
+        form.reset();
+        setFormStatus('changePasswordMessage', 'Паролата е сменена успешно.', 'success');
+    } catch (error) {
+        console.error('Паролата не беше сменена:', error);
+        currentPasswordInput.value = '';
+        setFormStatus('changePasswordMessage', `Паролата не беше сменена: ${error.message}`, 'error');
+    } finally {
+        button.disabled = false;
+    }
 }
 
 // Handle Login
@@ -1042,6 +1215,6 @@ Object.assign(window, {
     handleLogin, switchSection, loadRegistry, clearRegistryFilters, filterDocuments,
     clearFilter, createDocument, performSearch, loadUsers, createUser, closeModal, logout,
     viewDocumentDetails, editDocument, approveDocument, rejectDocument, toggleUserStatus,
-    addToRegistry, showVersionHistory, uploadAttachment, downloadAttachment
+    addToRegistry, showVersionHistory, uploadAttachment, downloadAttachment, changeOwnPassword
 });
 window.addEventListener('DOMContentLoaded', initApp);
