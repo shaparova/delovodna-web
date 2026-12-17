@@ -707,6 +707,25 @@
                         <p class="filter-hint">Предайте началната парола на потребителя по защитен канал.</p>
                     </form>
                 </div>
+                <div class="user-create-panel password-panel" id="adminPasswordResetPanel" hidden>
+                    <h4 id="adminPasswordResetHeading">Временна парола</h4>
+                    <form id="adminPasswordResetForm" onsubmit="resetUserPassword(event)">
+                        <div class="user-create-grid">
+                            <div class="form-group">
+                                <label for="adminTemporaryPassword">Временна парола</label>
+                                <input type="password" id="adminTemporaryPassword" minlength="6" autocomplete="new-password" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="adminTemporaryPasswordConfirm">Повторете временната парола</label>
+                                <input type="password" id="adminTemporaryPasswordConfirm" minlength="6" autocomplete="new-password" required>
+                            </div>
+                        </div>
+                        <button type="submit" class="btn btn-primary" id="adminPasswordResetSubmit">Задай временна парола</button>
+                        <button type="button" class="btn btn-secondary" onclick="cancelUserPasswordReset()">Отказ</button>
+                        <p class="filter-hint">При следващото влизане потребителят ще трябва да смени временната парола. Предайте я по защитен канал.</p>
+                        <p class="form-status" id="adminPasswordResetMessage" role="status" aria-live="polite"></p>
+                    </form>
+                </div>
                 <div class="user-toolbar">
                     <div class="user-filter">
                         <label for="userStatusFilter">Показване</label>

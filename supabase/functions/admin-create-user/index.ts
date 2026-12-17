@@ -47,18 +47,21 @@ Deno.serve(async (request: Request) => {
     stage = 'authenticate caller';
     const { data: authData, error: authError } = await supabase.auth.getUser(authorization.slice(7));
     if (authError || !authData.user) return respond(401, { error: 'Invalid authentication' });
+    if (authData.user.app_metadata?.force_password_change === true) {
+      return respond(403, { error: 'Change your temporary password before using administrator actions' });
+    }
 
     stage = 'verify administrator profile';
     const { data: profile, error: profileError } = await supabase
       .from('dms_profiles')
-      .select('role, status')
+      .select('role, status, must_change_password')
       .eq('id', authData.user.id)
       .maybeSingle();
     if (profileError) {
       console.error('Could not verify administrator access:', profileError.message);
       return respond(500, { error: 'Could not verify administrator access' });
     }
-    if (profile?.role !== 'администратор' || profile.status !== 'активен') {
+    if (profile?.role !== 'администратор' || profile.status !== 'активен' || profile.must_change_password) {
       return respond(403, { error: 'Active administrator access required' });
     }
 

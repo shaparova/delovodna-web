@@ -6,6 +6,7 @@ const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 let supabase = null;
 let revision = null;
+let passwordResetTarget = null;
 
 // Application State
 let app = {
@@ -36,9 +37,19 @@ async function initApp() {
             showLoginScreen();
             return;
         }
+        const { data: userData, error: userError } = await supabase.auth.getUser();
+        if (userError) throw userError;
+        if (userData.user?.app_metadata?.force_password_change === true) {
+            showForcedPasswordChangeScreen();
+            return;
+        }
         await loadDataFromStorage();
     } catch (error) {
         console.error('Грешка при зареждане на системата:', error);
+        if (error.message === 'Password change required') {
+            showForcedPasswordChangeScreen();
+            return;
+        }
         if (isPasswordRecovery && supabase) {
             clearPasswordRecoveryUrl();
             showLoginScreen('Линкът за възстановяване е невалиден или е изтекъл. Заявете нов.');
@@ -253,6 +264,77 @@ function showPasswordRecoveryScreen() {
     document.getElementById('cancelPasswordRecovery').addEventListener('click', cancelPasswordRecovery);
 }
 
+function showForcedPasswordChangeScreen() {
+    document.body.innerHTML = `
+        <main class="login-shell">
+            <div class="login-card">
+                <span class="brand-mark" aria-hidden="true">IE</span>
+                <span class="section-kicker">Ивкони Експрес · Деловодна система</span>
+                <h1>Сменете временната парола</h1>
+                <p class="section-description">Администраторът зададе временна парола. Създайте лична парола, за да продължите.</p>
+                <form id="forcedPasswordChangeForm">
+                    <div class="form-group">
+                        <label for="forcedNewPassword">Нова парола</label>
+                        <input type="password" id="forcedNewPassword" minlength="6" autocomplete="new-password" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="forcedNewPasswordConfirm">Повторете новата парола</label>
+                        <input type="password" id="forcedNewPasswordConfirm" minlength="6" autocomplete="new-password" required>
+                    </div>
+                    <button type="submit" class="btn btn-primary" id="forcedPasswordChangeSubmit">Запази и продължи</button>
+                </form>
+                <p class="form-status" id="forcedPasswordChangeMessage" role="status" aria-live="polite"></p>
+                <button type="button" class="login-reset-button" id="forcedPasswordSignOut">Изход</button>
+            </div>
+        </main>
+    `;
+
+    document.getElementById('forcedPasswordChangeForm').addEventListener('submit', completeForcedPasswordChange);
+    document.getElementById('forcedPasswordSignOut').addEventListener('click', signOutFromForcedPasswordChange);
+}
+
+async function completeForcedPasswordChange(event) {
+    event.preventDefault();
+    const password = document.getElementById('forcedNewPassword').value;
+    const confirmation = document.getElementById('forcedNewPasswordConfirm').value;
+    const validationError = validateNewPassword(password, confirmation);
+    if (validationError) {
+        setFormStatus('forcedPasswordChangeMessage', validationError, 'error');
+        return;
+    }
+
+    const button = document.getElementById('forcedPasswordChangeSubmit');
+    button.disabled = true;
+    setFormStatus('forcedPasswordChangeMessage', '');
+    try {
+        const { error } = await supabase.functions.invoke('complete-forced-password-change', {
+            body: { password }
+        });
+        if (error) throw error;
+
+        const { error: signOutError } = await supabase.auth.signOut();
+        if (signOutError) {
+            setFormStatus('forcedPasswordChangeMessage', `Паролата е сменена, но излизането не успя: ${signOutError.message}. Използвайте бутона „Изход“ и влезте отново.`, 'error');
+            return;
+        }
+        showLoginScreen('Паролата е сменена. Влезте с новата парола.');
+    } catch (error) {
+        console.error('Задължителната смяна на парола не беше завършена:', error);
+        setFormStatus('forcedPasswordChangeMessage', `Паролата не беше сменена: ${error.message}`, 'error');
+    } finally {
+        button.disabled = false;
+    }
+}
+
+async function signOutFromForcedPasswordChange() {
+    const { error } = await supabase.auth.signOut();
+    if (error) {
+        setFormStatus('forcedPasswordChangeMessage', `Излизането не успя: ${error.message}`, 'error');
+        return;
+    }
+    showLoginScreen();
+}
+
 async function handlePasswordRecovery(event) {
     event.preventDefault();
     const password = document.getElementById('recoveryPassword').value;
@@ -354,6 +436,7 @@ function updateUI() {
     document.getElementById('currentUser').textContent = app.currentUser.name;
     document.getElementById('currentRole').textContent = app.currentUser.role;
     document.getElementById('userCreatePanel').hidden = app.currentUser.role !== 'администратор';
+    document.getElementById('adminPasswordResetPanel').hidden = app.currentUser.role !== 'администратор';
     if (app.currentUser.role === 'преглед') {
         document.querySelector('.nav-item[onclick="switchSection(\'create\')"]').hidden = true;
     }
@@ -1022,13 +1105,88 @@ function loadUsers() {
             <td><span class="status-badge ${user.status === 'активен' ? 'user-status-active' : 'user-status-inactive'}">${escapeHtml(user.status)}</span></td>
             <td>
                 ${app.currentUser.role === 'администратор' && user.id !== app.currentUser.id
-                    ? `<button class="btn btn-action" data-id="${escapeHtml(user.id)}" onclick="toggleUserStatus(this.dataset.id)">${user.status === 'активен' ? 'Деактивирай' : 'Активирай'}</button>`
+                    ? `<div class="user-actions">
+                        <button class="btn btn-action" data-id="${escapeHtml(user.id)}" onclick="toggleUserStatus(this.dataset.id)">${user.status === 'активен' ? 'Деактивирай' : 'Активирай'}</button>
+                        <button class="btn btn-action" data-id="${escapeHtml(user.id)}" onclick="selectUserForPasswordReset(this.dataset.id)">Задай парола</button>
+                    </div>`
                     : '-'}
             </td>
         </tr>
     `).join('') : `<tr><td colspan="4" style="text-align: center; color: #7f8c8d;">Няма ${filter === 'деактивиран' ? 'деактивирани' : filter === 'активен' ? 'активни' : ''} потребители</td></tr>`;
 
     document.getElementById('usersTable').innerHTML = html;
+}
+
+function selectUserForPasswordReset(userId) {
+    if (app.currentUser.role !== 'администратор') {
+        showAlert('Само администратор може да сменя пароли на други потребители.', 'error');
+        return;
+    }
+    const user = app.users.find(item => item.id === userId);
+    if (!user || user.id === app.currentUser.id) {
+        showAlert('Изберете друг съществуващ потребител.', 'error');
+        return;
+    }
+
+    passwordResetTarget = user.id;
+    document.getElementById('adminPasswordResetForm').reset();
+    setFormStatus('adminPasswordResetMessage', '');
+    document.getElementById('adminPasswordResetHeading').textContent = `Временна парола за ${user.name}`;
+    document.getElementById('adminPasswordResetPanel').hidden = false;
+    document.getElementById('adminTemporaryPassword').focus();
+}
+
+function cancelUserPasswordReset() {
+    passwordResetTarget = null;
+    document.getElementById('adminPasswordResetForm').reset();
+    setFormStatus('adminPasswordResetMessage', '');
+    document.getElementById('adminPasswordResetPanel').hidden = true;
+}
+
+async function resetUserPassword(event) {
+    event.preventDefault();
+    if (app.currentUser.role !== 'администратор') {
+        showAlert('Само администратор може да сменя пароли на други потребители.', 'error');
+        return;
+    }
+    const user = app.users.find(item => item.id === passwordResetTarget);
+    if (!user || user.id === app.currentUser.id) {
+        setFormStatus('adminPasswordResetMessage', 'Избраният потребител вече не е наличен.', 'error');
+        return;
+    }
+
+    const password = document.getElementById('adminTemporaryPassword').value;
+    const confirmation = document.getElementById('adminTemporaryPasswordConfirm').value;
+    const validationError = validateNewPassword(password, confirmation);
+    if (validationError) {
+        setFormStatus('adminPasswordResetMessage', validationError, 'error');
+        return;
+    }
+
+    const button = document.getElementById('adminPasswordResetSubmit');
+    button.disabled = true;
+    setFormStatus('adminPasswordResetMessage', '');
+    try {
+        const { error } = await supabase.functions.invoke('admin-reset-user-password', {
+            body: { userId: user.id, password }
+        });
+        if (error) {
+            let message = error.message;
+            if (error.context instanceof Response) {
+                const responseBody = await error.context.clone().json().catch(() => null);
+                if (typeof responseBody?.error === 'string') message = responseBody.error;
+            }
+            throw new Error(message);
+        }
+
+        cancelUserPasswordReset();
+        showAlert('Временната парола е зададена. Предайте я по защитен канал; при следващото влизане потребителят трябва да избере нова парола.', 'success');
+    } catch (error) {
+        console.error('Временната парола не беше зададена:', error);
+        setFormStatus('adminPasswordResetMessage', `Паролата не беше зададена: ${error.message}`, 'error');
+    } finally {
+        button.disabled = false;
+    }
 }
 
 async function toggleUserStatus(userId) {
@@ -1215,6 +1373,7 @@ Object.assign(window, {
     handleLogin, switchSection, loadRegistry, clearRegistryFilters, filterDocuments,
     clearFilter, createDocument, performSearch, loadUsers, createUser, closeModal, logout,
     viewDocumentDetails, editDocument, approveDocument, rejectDocument, toggleUserStatus,
-    addToRegistry, showVersionHistory, uploadAttachment, downloadAttachment, changeOwnPassword
+    addToRegistry, showVersionHistory, uploadAttachment, downloadAttachment, changeOwnPassword,
+    selectUserForPasswordReset, cancelUserPasswordReset, resetUserPassword
 });
 window.addEventListener('DOMContentLoaded', initApp);

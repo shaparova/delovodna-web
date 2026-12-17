@@ -6,7 +6,7 @@ Apply `schema.sql` once in a **new** Supabase project using its SQL editor. Enab
 supabase functions deploy admin-create-user
 ```
 
-The function uses Supabase's managed `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` environment variables. Never expose a service-role key to the browser. The schema grants `service_role` only `SELECT` and `INSERT` on `dms_profiles` for this function; application clients still cannot create profiles directly. The function validates the caller's active administrator profile before creating an Auth account and its application profile.
+The function uses Supabase's managed `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` environment variables. Never expose a service-role key to the browser. The schema grants `service_role` `SELECT`/`INSERT` on `dms_profiles` and column-level `UPDATE` only on `must_change_password`; application clients still cannot create or update profiles directly. The functions validate the caller's active administrator profile before allowing administrative changes.
 
 Create the first administrator in the Supabase Auth dashboard, then provision that user with their actual Auth UUID in the SQL editor:
 
@@ -15,7 +15,16 @@ insert into public.dms_profiles (id, name, role, status, department, department_
 values ('AUTH-USER-UUID', 'Name', 'администратор', 'активен', 'ИД', 'Department');
 ```
 
-Replace placeholders. Provision the first administrator this way. After the function is deployed, active administrators can create additional users from the application's **Потребители** screen; the administrator chooses the account's initial password, role and department. Roles: `администратор`, `мениджър`, `служител`, `преглед`; statuses: `активен`, `деактивиран`. An active administrator can call `dms_set_profile_status(p_id uuid, p_status text)` for another user; self-deactivation is blocked. Profile recovery for a locked-out administrator still requires the dashboard/SQL editor. Inactive/missing profiles cannot use the application even with a valid Auth session.
+Replace placeholders. Provision the first administrator this way. After the function is deployed, active administrators can create users and set a temporary password for another user from the application's **Потребители** screen. Deploy the password functions with:
+
+```sh
+supabase functions deploy admin-reset-user-password
+supabase functions deploy complete-forced-password-change
+```
+
+For an existing project, apply `migrations/20261217110000_force_password_change.sql` in the Supabase SQL Editor before deploying these functions. This blocks application data reads and writes until a user changes an administrator-assigned temporary password. For a new project, `schema.sql` already includes the required database changes.
+
+The administrator chooses a temporary password and must provide it to the user through a secure channel. The user must sign in with it and choose a personal password before accessing the application. Roles: `администратор`, `мениджър`, `служител`, `преглед`; statuses: `активен`, `деактивиран`. An active administrator can call `dms_set_profile_status(p_id uuid, p_status text)` for another user; self-deactivation is blocked. Profile recovery for a locked-out administrator still requires the dashboard/SQL editor. Inactive/missing profiles cannot use the application even with a valid Auth session.
 
 Users can change their own password from **Потребители** after confirming their current password. The login screen also sends password-recovery email; the recovery link returns to the application at `?password-recovery=1`. Configure Supabase Auth email delivery (SMTP for production) and add the exact deployed callback URL (for example, `https://your-app.example/?password-recovery=1`) under **Authentication → URL Configuration → Redirect URLs**. Add the localhost callback too when testing locally. The app never sends or stores a user's password in an administrator profile.
 
