@@ -1,7 +1,10 @@
 import { createClient } from '@supabase/supabase-js';
 import { validateAttachment } from './upload-validation.js';
 import { validateNewPassword } from './password-validation.js';
-import { getNextSequentialDocumentNumber } from './document-numbering.js';
+import {
+    getNextOutgoingResponseNumber,
+    getNextSequentialDocumentNumber
+} from './document-numbering.js';
 import { formatDateDdMmYyyy, parseDateDdMmYyyyToIso } from './date-formatting.js';
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
@@ -490,6 +493,7 @@ function updateUI() {
     document.getElementById('currentRole').textContent = app.currentUser.role;
     document.getElementById('userCreatePanel').hidden = app.currentUser.role !== 'администратор';
     document.getElementById('adminPasswordResetPanel').hidden = app.currentUser.role !== 'администратор';
+    populateRelatedDocumentOptions();
     if (app.currentUser.role === 'преглед') {
         document.querySelector('.nav-item[onclick="switchSection(\'create\')"]').hidden = true;
     }
@@ -535,10 +539,12 @@ function loadRegistry() {
             if (Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== date[0]) return false;
             if ((dateFrom && date[0] < dateFrom) || (dateTo && date[0] > dateTo)) return false;
         }
+        const relatedDocument = getRelatedDocument(doc);
         const fields = [
             doc.docNumber, doc.title, doc.type, doc.category, doc.department,
             doc.departmentName, doc.dateReceived, doc.registryDate, doc.owner,
             doc.sender, doc.senderNumber, doc.recipient, doc.content, doc.excelSource && doc.excelSource.sheet,
+            relatedDocument && relatedDocument.docNumber, relatedDocument && relatedDocument.title,
             ...(doc.excelSource ? doc.excelSource.cells : [])
         ];
         return fields.some(value => String(value == null ? '' : value).toLocaleLowerCase('bg-BG').includes(query));
@@ -551,6 +557,7 @@ function loadRegistry() {
         const institution = source && source.sheet === 'РЕГ-кореспонденция'
             ? source.cells[3]
             : doc.sender || doc.recipient || '';
+        const relatedDocument = getRelatedDocument(doc);
         return `<tr>
             <td>${escapeHtml(source ? source.cells[0] : '')}</td>
             <td>${escapeHtml(doc.docNumber || 'Не е посочен')}</td>
@@ -558,11 +565,14 @@ function loadRegistry() {
             <td><span class="registry-type">${escapeHtml(doc.type || doc.category || 'Не е посочен')}</span></td>
             <td>${escapeHtml(doc.department || 'Не е посочен')}</td>
             <td>${escapeHtml(institution || 'Не е посочена')}</td>
+            <td>${relatedDocument
+                ? `<button type="button" class="btn btn-action" data-document-id="${escapeHtml(relatedDocument.id)}" onclick="viewDocumentDetails(this.dataset.documentId)">№ ${escapeHtml(relatedDocument.docNumber || 'Без номер')}</button>`
+                : '—'}</td>
             <td>${escapeHtml(doc.title)}</td>
             <td>${escapeHtml(source ? source.sheet : 'Система')}</td>
             <td><button type="button" class="btn btn-action" data-document-id="${escapeHtml(doc.id)}" onclick="viewDocumentDetails(this.dataset.documentId)">${uiIcon('eye')} Преглед</button></td>
         </tr>`;
-    }).join('') || '<tr><td colspan="9">Няма намерени регистрирани документи.</td></tr>';
+    }).join('') || '<tr><td colspan="10">Няма намерени регистрирани документи.</td></tr>';
 }
 
 function clearRegistryFilters() {
@@ -626,6 +636,10 @@ async function createDocument(event) {
     const sender = document.getElementById('docSender').value.trim();
     const senderNumber = document.getElementById('docSenderNumber').value.trim();
     const recipient = document.getElementById('docRecipient').value.trim();
+    const relatedDocumentId = document.getElementById('docRelatedDocument').value;
+    const relatedDocument = relatedDocumentId
+        ? app.documents.find(document => document.id === relatedDocumentId)
+        : null;
 
     if (deadlineInput && !deadline) {
         showAlert('Въведете валидна дата във формат ДД/MM/ГГГГ.', 'error');
@@ -637,9 +651,14 @@ async function createDocument(event) {
         showAlert('⚠️ Невалиден тип документ!', 'error');
         return;
     }
+    if (relatedDocumentId && !relatedDocument) {
+        showAlert('Избраният свързан документ вече не е наличен. Обновете страницата и опитайте отново.', 'error');
+        return;
+    }
 
-    // Generate document number according to registry format
-    const docNumber = generateDocumentNumber(type);
+    const docNumber = type === 'изходящ' && relatedDocumentId
+        ? getNextOutgoingResponseNumber(app.documents, relatedDocumentId) || generateDocumentNumber(type)
+        : generateDocumentNumber(type);
 
     const doc = {
         id: 'doc_' + crypto.randomUUID(),
@@ -661,6 +680,7 @@ async function createDocument(event) {
         updatedBy: app.currentUser.id,
         approvals: [],
         isInRegistry: false,
+        ...(relatedDocumentId ? { relatedDocumentId } : {}),
         ...(type === 'входящ' ? { sender, senderNumber } : {}),
         ...(type === 'изходящ' ? { recipient } : {})
     };
@@ -679,6 +699,7 @@ async function createDocument(event) {
 
     showAlert(`✅ Документ №${docNumber} успешно създаден!`, 'success');
     event.target.reset();
+    populateRelatedDocumentOptions();
     toggleDocumentPartyFields();
     switchSection('documents');
 }
@@ -692,6 +713,24 @@ function toggleDocumentPartyFields() {
 // Generate the next sequential document number for the selected document type.
 function generateDocumentNumber(documentType) {
     return getNextSequentialDocumentNumber(app.documents, documentType);
+}
+
+function populateRelatedDocumentOptions() {
+    const select = document.getElementById('docRelatedDocument');
+    const selectedId = select.value;
+    const options = app.documents.slice().reverse().map(document =>
+        `<option value="${escapeHtml(document.id)}">${escapeHtml(document.docNumber || 'Без номер')} — ${escapeHtml(document.title)} (${escapeHtml(document.type || document.category || 'Документ')})</option>`
+    );
+    select.innerHTML = '<option value="">Без свързан документ</option>' + options.join('');
+    if (app.documents.some(document => document.id === selectedId)) {
+        select.value = selectedId;
+    }
+}
+
+function getRelatedDocument(document) {
+    return document.relatedDocumentId
+        ? app.documents.find(candidate => candidate.id === document.relatedDocumentId) || null
+        : null;
 }
 
 // Get department name by code
@@ -744,11 +783,13 @@ function generateRegistryReport() {
 
 // Load Documents
 function renderDocumentMeta(doc, showDepartment = false) {
+    const relatedDocument = getRelatedDocument(doc);
     return `<div class="document-meta">
         <span>${uiIcon('file')} ${escapeHtml(doc.type || doc.category || 'Не е посочен')}</span>
         ${showDepartment ? `<span>${uiIcon('building')} ${escapeHtml(doc.department || 'Не е посочен')} (${escapeHtml(doc.departmentName || 'Не е посочен')})</span>` : ''}
         <span>${uiIcon('user')} ${escapeHtml(doc.owner)}</span>
         <span>${uiIcon('calendar')} ${documentDisplayDate(doc)}</span>
+        ${relatedDocument ? `<span>${uiIcon('file')} Свързан с №${escapeHtml(relatedDocument.docNumber || 'Без номер')}</span>` : ''}
         ${showDepartment ? `<span>Приоритет: <strong>${escapeHtml(doc.priority)}</strong></span>` : ''}
     </div>`;
 }
@@ -784,6 +825,7 @@ function viewDocumentDetails(docId) {
     if (!doc) return;
 
     const versions = app.versions[docId] || [];
+    const relatedDocument = getRelatedDocument(doc);
     const html = `
         <div style="margin-bottom: 20px; background: #f0f4ff; padding: 15px; border-radius: 8px; border-left: 4px solid #667eea;">
             <h4>Данни по регистъра</h4>
@@ -797,6 +839,13 @@ function viewDocumentDetails(docId) {
             ` : ''}
             ${doc.type === 'изходящ' ? `
                 <p><strong>Получател:</strong> ${escapeHtml(doc.recipient || 'Не е посочен')}</p>
+            ` : ''}
+            ${relatedDocument ? `
+                <p><strong>${doc.type === 'изходящ' ? 'Отговор на' : 'Свързан документ'}:</strong>
+                    <button type="button" class="btn btn-action" data-document-id="${escapeHtml(relatedDocument.id)}" onclick="viewDocumentDetails(this.dataset.documentId)">
+                        № ${escapeHtml(relatedDocument.docNumber || 'Без номер')} — ${escapeHtml(relatedDocument.title)}
+                    </button>
+                </p>
             ` : ''}
             <p><strong>Статус в регистъра:</strong> ${doc.isInRegistry ? 'Регистриран на ' + escapeHtml(formatDateDdMmYyyy(doc.registryDate)) : 'Не е регистриран'}</p>
         </div>

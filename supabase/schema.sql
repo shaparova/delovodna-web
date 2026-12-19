@@ -185,7 +185,7 @@ begin
          or jsonb_typeof(d->'updatedAt') is distinct from 'string'
          or (d - array['id','docNumber','title','type','priority','content','owner','department','departmentName',
            'deadline','status','dateReceived','createdAt','createdBy','createdByName','updatedAt','updatedBy',
-           'sender','senderNumber','recipient',
+           'sender','senderNumber','recipient','relatedDocumentId',
            'approvals','isInRegistry']) <> '{}'::jsonb) then
         raise exception 'Invalid new draft' using errcode = '42501';
       end if;

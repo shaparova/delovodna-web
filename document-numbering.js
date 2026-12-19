@@ -33,3 +33,35 @@ export function getNextSequentialDocumentNumber(documents, documentType = '') {
     }
     return String(maxNumber + 1).padStart(3, '0');
 }
+
+function getConversationRoot(documents, relatedDocumentId) {
+    const documentsById = new Map((documents || []).map(document => [document.id, document]));
+    let current = documentsById.get(relatedDocumentId);
+    if (!current) return null;
+
+    const chain = [];
+    const visited = new Set();
+    while (current && !visited.has(current.id)) {
+        chain.push(current);
+        visited.add(current.id);
+        current = current.relatedDocumentId
+            ? documentsById.get(current.relatedDocumentId)
+            : null;
+    }
+
+    return [...chain].reverse().find(document => document.type === 'входящ')
+        || chain[chain.length - 1]
+        || null;
+}
+
+export function getNextOutgoingResponseNumber(documents, relatedDocumentId) {
+    const root = getConversationRoot(documents, relatedDocumentId);
+    if (!root || !root.docNumber) return null;
+
+    const responseCount = (documents || []).filter(document =>
+        document.type === 'изходящ' &&
+        getConversationRoot(documents, document.relatedDocumentId)?.id === root.id
+    ).length;
+
+    return `${root.docNumber}-${String(responseCount + 1).padStart(3, '0')}`;
+}
