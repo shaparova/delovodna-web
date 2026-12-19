@@ -495,6 +495,44 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
     color: #8391a4;
 }
 
+.manual-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+    gap: 14px;
+}
+
+.manual-card {
+    padding: 20px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface);
+}
+
+.manual-card h4 {
+    margin-bottom: 10px;
+    color: var(--ink);
+    font-size: 15px;
+}
+
+.manual-card ul, .manual-card ol {
+    padding-left: 20px;
+    color: #48566b;
+}
+
+.manual-card li {
+    margin: 7px 0;
+}
+
+.manual-note {
+    margin-top: 12px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: #f0f0fa;
+    color: var(--primary);
+    font-size: 12px;
+    font-weight: 600;
+}
+
 .document-actions {
     flex-wrap: wrap;
     gap: 8px;
