@@ -1,6 +1,8 @@
 import { createClient } from '@supabase/supabase-js';
 import { validateAttachment } from './upload-validation.js';
 import { validateNewPassword } from './password-validation.js';
+import { getNextSequentialDocumentNumber } from './document-numbering.js';
+import { formatDateDdMmYyyy } from './date-formatting.js';
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
@@ -152,6 +154,7 @@ const ORGANIZATION = {
     documentTypes: [
         'входящ',
         'изходящ',
+        'заповед',
         'вътрешен',
         'служебна записка',
         'покана',
@@ -159,7 +162,8 @@ const ORGANIZATION = {
         'протокол',
         'доклад',
         'разпореждане',
-        'справка'
+        'справка',
+        'запитване по ЗДОИ'
     ]
 };
 
@@ -543,7 +547,7 @@ function loadRegistry() {
         return `<tr>
             <td>${escapeHtml(source ? source.cells[0] : '')}</td>
             <td>${escapeHtml(doc.docNumber || 'Не е посочен')}</td>
-            <td>${escapeHtml(doc.registryDate || doc.dateReceived || 'Не е посочена')}</td>
+            <td>${escapeHtml(formatDateDdMmYyyy(doc.registryDate || doc.dateReceived))}</td>
             <td><span class="registry-type">${escapeHtml(doc.type || doc.category || 'Не е посочен')}</span></td>
             <td>${escapeHtml(doc.department || 'Не е посочен')}</td>
             <td>${escapeHtml(institution || 'Не е посочена')}</td>
@@ -619,7 +623,7 @@ async function createDocument(event) {
     }
 
     // Generate document number according to registry format
-    const docNumber = generateDocumentNumber(type, department);
+    const docNumber = generateDocumentNumber(type);
 
     const doc = {
         id: 'doc_' + crypto.randomUUID(),
@@ -660,22 +664,9 @@ async function createDocument(event) {
     switchSection('documents');
 }
 
-// Generate document number according to registry format
-function generateDocumentNumber(docType, department) {
-    const today = new Date();
-    const year = today.getFullYear();
-    const month = String(today.getMonth() + 1).padStart(2, '0');
-    const day = String(today.getDate()).padStart(2, '0');
-    
-    // Count documents of this type today
-    const docCount = app.documents.filter(d => 
-        d.type === docType && 
-        d.dateReceived === today.toISOString().split('T')[0]
-    ).length + 1;
-    
-    // Format: TYPE-DEPT-DATE-NUMBER
-    // Example: входящ-ПУП-15-12-2024-001
-    return `${docType.substring(0, 3)}-${department}-${day}-${month}-${year}-${String(docCount).padStart(3, '0')}`;
+// Generate the next sequential document number for the selected document type.
+function generateDocumentNumber(documentType) {
+    return getNextSequentialDocumentNumber(app.documents, documentType);
 }
 
 // Get department name by code
@@ -772,10 +763,10 @@ function viewDocumentDetails(docId) {
         <div style="margin-bottom: 20px; background: #f0f4ff; padding: 15px; border-radius: 8px; border-left: 4px solid #667eea;">
             <h4>Данни по регистъра</h4>
             <p><strong>Номер на документ:</strong> ${escapeHtml(doc.docNumber || 'Не е посочен')}</p>
-            <p><strong>Дата на регистрация:</strong> ${escapeHtml(doc.dateReceived || 'Не е посочена')}</p>
+            <p><strong>Дата на регистрация:</strong> ${escapeHtml(formatDateDdMmYyyy(doc.dateReceived))}</p>
             <p><strong>Отдел:</strong> [${escapeHtml(doc.department || '')}] ${escapeHtml(doc.departmentName || 'Не е посочен')}</p>
             <p><strong>Тип документ:</strong> ${escapeHtml(doc.type || doc.category || 'Не е посочен')}</p>
-            <p><strong>Статус в регистъра:</strong> ${doc.isInRegistry ? 'Регистриран на ' + escapeHtml(doc.registryDate || 'непосочена дата') : 'Не е регистриран'}</p>
+            <p><strong>Статус в регистъра:</strong> ${doc.isInRegistry ? 'Регистриран на ' + escapeHtml(formatDateDdMmYyyy(doc.registryDate)) : 'Не е регистриран'}</p>
         </div>
 
         <div style="margin-bottom: 20px;">
@@ -785,7 +776,7 @@ function viewDocumentDetails(docId) {
             <p><strong>Собственик:</strong> ${escapeHtml(doc.owner)}</p>
             <p><strong>Създан от:</strong> ${escapeHtml(doc.createdByName || 'Не е посочен')}</p>
             <p><strong>Статус:</strong> <span class="status-badge status-${escapeHtml(doc.status.replace(/ /g, '-'))}">${escapeHtml(doc.status)}</span></p>
-            <p><strong>Краен срок:</strong> ${escapeHtml(doc.deadline || 'Не е указан')}</p>
+            <p><strong>Краен срок:</strong> ${escapeHtml(doc.deadline ? formatDateDdMmYyyy(doc.deadline) : 'Не е указан')}</p>
             <p><strong>Създан на:</strong> ${doc.excelSource ? 'Не е посочена' : formatDate(doc.createdAt)}</p>
             <p><strong>Последно редактиран:</strong> ${formatDate(doc.updatedAt)}</p>
         </div>
@@ -1371,14 +1362,12 @@ function uiIcon(name) {
 }
 
 function formatDate(dateString) {
-    if (!dateString || Number.isNaN(new Date(dateString).getTime())) return 'Не е посочена';
-    const date = new Date(dateString);
-    return date.toLocaleString('bg-BG');
+    return formatDateDdMmYyyy(dateString);
 }
 
 function documentDisplayDate(doc) {
     return doc.excelSource
-        ? `Регистрация: ${escapeHtml(doc.dateReceived || 'Не е посочена')}`
+        ? `Регистрация: ${escapeHtml(formatDateDdMmYyyy(doc.dateReceived))}`
         : formatDate(doc.createdAt);
 }
 
