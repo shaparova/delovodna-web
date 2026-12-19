@@ -183,6 +183,11 @@
             gap: 20px;
         }
 
+        .form-row[hidden],
+        .form-group[hidden] {
+            display: none;
+        }
+
         .table {
             width: 100%;
             border-collapse: collapse;
@@ -550,7 +555,7 @@
                     <div class="form-row">
                         <div class="form-group">
                             <label>Тип документ (според регистъра) *</label>
-                            <select id="docCategory" required>
+                            <select id="docCategory" required onchange="toggleDocumentPartyFields()">
                                 <option value="">-- Избери тип --</option>
                                 <option value="входящ">Входящ</option>
                                 <option value="изходящ">Изходящ</option>
@@ -574,6 +579,20 @@
                                 <option value="критичен">Критичен</option>
                             </select>
                         </div>
+                    </div>
+                    <div class="form-row" id="incomingDocumentFields" hidden>
+                        <div class="form-group">
+                            <label for="docSender">Подател / откъде идва документът</label>
+                            <input type="text" id="docSender" placeholder="Име на подателя или организацията">
+                        </div>
+                        <div class="form-group">
+                            <label for="docSenderNumber">Входящ номер на подателя</label>
+                            <input type="text" id="docSenderNumber" placeholder="Номерът върху писмото">
+                        </div>
+                    </div>
+                    <div class="form-group" id="outgoingDocumentFields" hidden>
+                        <label for="docRecipient">Получател</label>
+                        <input type="text" id="docRecipient" placeholder="Получател или организация">
                     </div>
                     <div class="form-row">
                         <div class="form-group">

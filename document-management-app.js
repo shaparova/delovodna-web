@@ -538,7 +538,7 @@ function loadRegistry() {
         const fields = [
             doc.docNumber, doc.title, doc.type, doc.category, doc.department,
             doc.departmentName, doc.dateReceived, doc.registryDate, doc.owner,
-            doc.content, doc.excelSource && doc.excelSource.sheet,
+            doc.sender, doc.senderNumber, doc.recipient, doc.content, doc.excelSource && doc.excelSource.sheet,
             ...(doc.excelSource ? doc.excelSource.cells : [])
         ];
         return fields.some(value => String(value == null ? '' : value).toLocaleLowerCase('bg-BG').includes(query));
@@ -548,7 +548,9 @@ function loadRegistry() {
         `Показани: ${matches.length} от ${registered.length} регистрирани документа`;
     document.getElementById('registryTable').innerHTML = matches.map(doc => {
         const source = doc.excelSource;
-        const institution = source && source.sheet === 'РЕГ-кореспонденция' ? source.cells[3] : '';
+        const institution = source && source.sheet === 'РЕГ-кореспонденция'
+            ? source.cells[3]
+            : doc.sender || doc.recipient || '';
         return `<tr>
             <td>${escapeHtml(source ? source.cells[0] : '')}</td>
             <td>${escapeHtml(doc.docNumber || 'Не е посочен')}</td>
@@ -621,6 +623,9 @@ async function createDocument(event) {
     const department = document.getElementById('docDepartment').value || app.currentUser.department || 'ИД';
     const deadlineInput = document.getElementById('docDeadline').value.trim();
     const deadline = deadlineInput ? parseDateDdMmYyyyToIso(deadlineInput) : '';
+    const sender = document.getElementById('docSender').value.trim();
+    const senderNumber = document.getElementById('docSenderNumber').value.trim();
+    const recipient = document.getElementById('docRecipient').value.trim();
 
     if (deadlineInput && !deadline) {
         showAlert('Въведете валидна дата във формат ДД/MM/ГГГГ.', 'error');
@@ -655,7 +660,9 @@ async function createDocument(event) {
         updatedAt: new Date().toISOString(),
         updatedBy: app.currentUser.id,
         approvals: [],
-        isInRegistry: false
+        isInRegistry: false,
+        ...(type === 'входящ' ? { sender, senderNumber } : {}),
+        ...(type === 'изходящ' ? { recipient } : {})
     };
 
     app.documents.push(doc);
@@ -672,7 +679,14 @@ async function createDocument(event) {
 
     showAlert(`✅ Документ №${docNumber} успешно създаден!`, 'success');
     event.target.reset();
+    toggleDocumentPartyFields();
     switchSection('documents');
+}
+
+function toggleDocumentPartyFields() {
+    const type = document.getElementById('docCategory').value;
+    document.getElementById('incomingDocumentFields').hidden = type !== 'входящ';
+    document.getElementById('outgoingDocumentFields').hidden = type !== 'изходящ';
 }
 
 // Generate the next sequential document number for the selected document type.
@@ -777,6 +791,13 @@ function viewDocumentDetails(docId) {
             <p><strong>Дата на регистрация:</strong> ${escapeHtml(formatDateDdMmYyyy(doc.dateReceived))}</p>
             <p><strong>Отдел:</strong> [${escapeHtml(doc.department || '')}] ${escapeHtml(doc.departmentName || 'Не е посочен')}</p>
             <p><strong>Тип документ:</strong> ${escapeHtml(doc.type || doc.category || 'Не е посочен')}</p>
+            ${doc.type === 'входящ' ? `
+                <p><strong>Подател:</strong> ${escapeHtml(doc.sender || 'Не е посочен')}</p>
+                <p><strong>Входящ номер на подателя:</strong> ${escapeHtml(doc.senderNumber || 'Не е посочен')}</p>
+            ` : ''}
+            ${doc.type === 'изходящ' ? `
+                <p><strong>Получател:</strong> ${escapeHtml(doc.recipient || 'Не е посочен')}</p>
+            ` : ''}
             <p><strong>Статус в регистъра:</strong> ${doc.isInRegistry ? 'Регистриран на ' + escapeHtml(formatDateDdMmYyyy(doc.registryDate)) : 'Не е регистриран'}</p>
         </div>
 
@@ -1066,6 +1087,8 @@ function performSearch() {
         (doc.type || doc.category || '').toLowerCase().includes(query) ||
         (doc.docNumber || '').toLowerCase().includes(query) ||
         doc.owner.toLowerCase().includes(query) ||
+        [doc.sender, doc.senderNumber, doc.recipient]
+            .some(value => String(value || '').toLowerCase().includes(query)) ||
         (doc.excelSource && doc.excelSource.cells.some(value => String(value || '').toLowerCase().includes(query)))
     );
 
@@ -1420,7 +1443,7 @@ async function logout() {
 // Initialize when page loads
 Object.assign(window, {
     handleLogin, switchSection, loadRegistry, clearRegistryFilters, filterDocuments,
-    clearFilter, createDocument, performSearch, loadUsers, createUser, closeModal, logout,
+    clearFilter, createDocument, toggleDocumentPartyFields, performSearch, loadUsers, createUser, closeModal, logout,
     viewDocumentDetails, editDocument, approveDocument, rejectDocument, toggleUserStatus,
     addToRegistry, showVersionHistory, uploadAttachment, downloadAttachment, changeOwnPassword,
     selectUserForPasswordReset, cancelUserPasswordReset, resetUserPassword
