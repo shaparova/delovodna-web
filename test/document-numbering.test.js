@@ -1,9 +1,24 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+    findDocumentByNumber,
     getNextOutgoingResponseNumber,
     getNextSequentialDocumentNumber
 } from '../document-numbering.js';
+
+test('finds a related document by its manually entered number', () => {
+    const document = { id: 'incoming-1', docNumber: '01-177-01' };
+    assert.equal(findDocumentByNumber([document], ' 01-177-01 '), document);
+});
+
+test('does not resolve a missing or ambiguous document number', () => {
+    const documents = [
+        { id: 'incoming-1', docNumber: '01-177-01' },
+        { id: 'incoming-2', docNumber: '01-177-01' }
+    ];
+    assert.equal(findDocumentByNumber(documents, '01-178-01'), null);
+    assert.equal(findDocumentByNumber(documents, '01-177-01'), null);
+});
 
 test('continues order numbering from 01-052', () => {
     assert.equal(getNextSequentialDocumentNumber([], 'заповед'), '01-052');

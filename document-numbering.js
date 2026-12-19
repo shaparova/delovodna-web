@@ -34,6 +34,16 @@ export function getNextSequentialDocumentNumber(documents, documentType = '') {
     return String(maxNumber + 1).padStart(3, '0');
 }
 
+export function findDocumentByNumber(documents, documentNumber) {
+    const number = String(documentNumber || '').trim();
+    if (!number) return null;
+
+    const matches = (documents || []).filter(document =>
+        String(document.docNumber || '').trim() === number
+    );
+    return matches.length === 1 ? matches[0] : null;
+}
+
 function getConversationRoot(documents, relatedDocumentId) {
     const documentsById = new Map((documents || []).map(document => [document.id, document]));
     let current = documentsById.get(relatedDocumentId);

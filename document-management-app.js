@@ -2,6 +2,7 @@ import { createClient } from '@supabase/supabase-js';
 import { validateAttachment } from './upload-validation.js';
 import { validateNewPassword } from './password-validation.js';
 import {
+    findDocumentByNumber,
     getNextOutgoingResponseNumber,
     getNextSequentialDocumentNumber
 } from './document-numbering.js';
@@ -493,7 +494,6 @@ function updateUI() {
     document.getElementById('currentRole').textContent = app.currentUser.role;
     document.getElementById('userCreatePanel').hidden = app.currentUser.role !== 'администратор';
     document.getElementById('adminPasswordResetPanel').hidden = app.currentUser.role !== 'администратор';
-    populateRelatedDocumentOptions();
     if (app.currentUser.role === 'преглед') {
         document.querySelector('.nav-item[onclick="switchSection(\'create\')"]').hidden = true;
     }
@@ -636,10 +636,11 @@ async function createDocument(event) {
     const sender = document.getElementById('docSender').value.trim();
     const senderNumber = document.getElementById('docSenderNumber').value.trim();
     const recipient = document.getElementById('docRecipient').value.trim();
-    const relatedDocumentId = document.getElementById('docRelatedDocument').value;
-    const relatedDocument = relatedDocumentId
-        ? app.documents.find(document => document.id === relatedDocumentId)
+    const relatedDocumentNumber = document.getElementById('docRelatedDocument').value.trim();
+    const relatedDocument = relatedDocumentNumber
+        ? findDocumentByNumber(app.documents, relatedDocumentNumber)
         : null;
+    const relatedDocumentId = relatedDocument ? relatedDocument.id : '';
 
     if (deadlineInput && !deadline) {
         showAlert('Въведете валидна дата във формат ДД/MM/ГГГГ.', 'error');
@@ -651,8 +652,8 @@ async function createDocument(event) {
         showAlert('⚠️ Невалиден тип документ!', 'error');
         return;
     }
-    if (relatedDocumentId && !relatedDocument) {
-        showAlert('Избраният свързан документ вече не е наличен. Обновете страницата и опитайте отново.', 'error');
+    if (relatedDocumentNumber && !relatedDocument) {
+        showAlert('Не е намерен еднозначен документ с този номер. Въведете точния номер на документ, който вече е въведен в системата.', 'error');
         return;
     }
 
@@ -699,7 +700,6 @@ async function createDocument(event) {
 
     showAlert(`✅ Документ №${docNumber} успешно създаден!`, 'success');
     event.target.reset();
-    populateRelatedDocumentOptions();
     toggleDocumentPartyFields();
     switchSection('documents');
 }
@@ -713,18 +713,6 @@ function toggleDocumentPartyFields() {
 // Generate the next sequential document number for the selected document type.
 function generateDocumentNumber(documentType) {
     return getNextSequentialDocumentNumber(app.documents, documentType);
-}
-
-function populateRelatedDocumentOptions() {
-    const select = document.getElementById('docRelatedDocument');
-    const selectedId = select.value;
-    const options = app.documents.slice().reverse().map(document =>
-        `<option value="${escapeHtml(document.id)}">${escapeHtml(document.docNumber || 'Без номер')} — ${escapeHtml(document.title)} (${escapeHtml(document.type || document.category || 'Документ')})</option>`
-    );
-    select.innerHTML = '<option value="">Без свързан документ</option>' + options.join('');
-    if (app.documents.some(document => document.id === selectedId)) {
-        select.value = selectedId;
-    }
 }
 
 function getRelatedDocument(document) {
