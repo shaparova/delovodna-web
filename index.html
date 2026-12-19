@@ -484,11 +484,11 @@
                     <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-top: 15px;">
                         <div>
                             <label for="registryDateFrom">Дата от</label>
-                            <input type="date" id="registryDateFrom" oninput="loadRegistry()">
+                            <input type="text" id="registryDateFrom" inputmode="numeric" placeholder="ДД/MM/ГГГГ" oninput="loadRegistry()">
                         </div>
                         <div>
                             <label for="registryDateTo">Дата до</label>
-                            <input type="date" id="registryDateTo" oninput="loadRegistry()">
+                            <input type="text" id="registryDateTo" inputmode="numeric" placeholder="ДД/MM/ГГГГ" oninput="loadRegistry()">
                         </div>
                         <div>
                             <label for="registryType">Вид документ</label>
@@ -594,7 +594,7 @@
                         </div>
                         <div class="form-group">
                             <label>Краен срок</label>
-                            <input type="date" id="docDeadline">
+                            <input type="text" id="docDeadline" inputmode="numeric" placeholder="ДД/MM/ГГГГ">
                         </div>
                     </div>
                     <div class="form-group">

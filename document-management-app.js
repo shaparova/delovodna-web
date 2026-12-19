@@ -2,7 +2,7 @@ import { createClient } from '@supabase/supabase-js';
 import { validateAttachment } from './upload-validation.js';
 import { validateNewPassword } from './password-validation.js';
 import { getNextSequentialDocumentNumber } from './document-numbering.js';
-import { formatDateDdMmYyyy } from './date-formatting.js';
+import { formatDateDdMmYyyy, parseDateDdMmYyyyToIso } from './date-formatting.js';
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
@@ -513,16 +513,21 @@ function switchSection(sectionName) {
 
 function loadRegistry() {
     const query = document.getElementById('registryQuery').value.trim().toLocaleLowerCase('bg-BG');
-    const dateFrom = document.getElementById('registryDateFrom').value;
-    const dateTo = document.getElementById('registryDateTo').value;
+    const dateFromInput = document.getElementById('registryDateFrom').value.trim();
+    const dateToInput = document.getElementById('registryDateTo').value.trim();
+    const dateFrom = parseDateDdMmYyyyToIso(dateFromInput);
+    const dateTo = parseDateDdMmYyyyToIso(dateToInput);
     const type = document.getElementById('registryType').value;
+    const invalidDate = (dateFromInput && !dateFrom) || (dateToInput && !dateTo);
     const invalidRange = dateFrom && dateTo && dateFrom > dateTo;
     document.getElementById('registryFilterError').textContent = invalidRange
         ? 'Началната дата трябва да е преди или равна на крайната.'
+        : invalidDate
+            ? 'Въведете валидна дата във формат ДД/MM/ГГГГ.'
         : '';
     const registered = app.documents.filter(doc => doc.isInRegistry);
     const matches = registered.filter(doc => {
-        if (invalidRange || (type && (doc.type || doc.category) !== type)) return false;
+        if (invalidDate || invalidRange || (type && (doc.type || doc.category) !== type)) return false;
         if (dateFrom || dateTo) {
             const date = String(doc.registryDate || doc.dateReceived || '').match(/^\d{4}-\d{2}-\d{2}(?=$|T)/);
             if (!date) return false;
@@ -614,7 +619,13 @@ async function createDocument(event) {
     const content = document.getElementById('docContent').value;
     const owner = document.getElementById('docOwner').value || app.currentUser.name;
     const department = document.getElementById('docDepartment').value || app.currentUser.department || 'ИД';
-    const deadline = document.getElementById('docDeadline').value;
+    const deadlineInput = document.getElementById('docDeadline').value.trim();
+    const deadline = deadlineInput ? parseDateDdMmYyyyToIso(deadlineInput) : '';
+
+    if (deadlineInput && !deadline) {
+        showAlert('Въведете валидна дата във формат ДД/MM/ГГГГ.', 'error');
+        return;
+    }
 
     // Validate document type from registry
     if (!ORGANIZATION.documentTypes.includes(type)) {
